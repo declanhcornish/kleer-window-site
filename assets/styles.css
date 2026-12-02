@@ -81,6 +81,8 @@ h1 {
   font-size: clamp(56px, 11vw, 168px); line-height: .86; letter-spacing: -.02em;
   font-weight: 900; text-transform: uppercase; font-variation-settings: 'wdth' 68;
 }
+.hero-title { max-width: none; font-size: clamp(44px, 8.2vw, 128px); line-height: .9; }
+@media (min-width: 761px) { .hero-county { white-space: nowrap; } }
 .hero-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; margin-top: 40px; padding-top: 28px; border-top: 1px solid rgba(238, 240, 242, .25); }
 .lede { max-width: 420px; margin: 0; font-size: 18px; color: rgba(238, 240, 242, .82); }
 .scroll-cue { position: absolute; left: 50%; bottom: 22px; width: 22px; height: 34px; margin-left: -11px; border: 1.5px solid rgba(238, 240, 242, .5); border-radius: 0; }
