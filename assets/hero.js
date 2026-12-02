@@ -1,7 +1,9 @@
 (function () {
-  // Footage: Pexels video 20180774 by Magda, free for commercial use.
-  var SRC_LARGE = 'assets/media/hero-720.mp4';
-  var SRC_SMALL = 'assets/media/hero-540.mp4';
+  // Hype reel cut from free Pexels footage (Pexels license, commercial use OK): window cleaning videos
+  // 29476413, 29830196, 40886152, 40906300, 6196256, 6196265, 6196266; playground video 856731;
+  // window photo 13137129 (glass cut out so the camera pushes through to the playground).
+  var SRC_LARGE = 'assets/media/hero-hype-720.mp4';
+  var SRC_SMALL = 'assets/media/hero-hype-540.mp4';
 
   var video = document.getElementById('hero-video');
   var toggle = document.getElementById('video-toggle');
@@ -36,6 +38,21 @@
       }
     }
   } catch (e) {}
+
+  // Section titles get wiped into view by a squeegee pass as they scroll in.
+  if ('IntersectionObserver' in window) {
+    document.documentElement.classList.add('js-swipe');
+    var titles = document.querySelectorAll('.swipe-in');
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        var t = e.target.querySelector('.swipe-in');
+        if (t) t.classList.add('in');
+        io.unobserve(e.target);
+      });
+    }, { threshold: 0.6 });
+    titles.forEach(function (el) { io.observe(el.parentElement); });
+  }
 
   // Solid nav once the hero is scrolled past.
   var nav = document.getElementById('nav');
