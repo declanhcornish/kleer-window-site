@@ -8,6 +8,27 @@
   var errorEl = document.getElementById('form-error');
   var submitBtn = document.getElementById('submit');
 
+  // Referral links look like kleerwindow.com/?ref=CODE. Keep the code for 90 days so it
+  // still counts if the friend books on a later visit, then send it with the booking.
+  var REF_KEY = 'kw-ref';
+  var refNow = '';
+  var refMatch = location.search.match(/[?&]ref=([A-Za-z0-9]{4,10})/);
+  if (refMatch) {
+    refNow = refMatch[1].toUpperCase();
+    try { localStorage.setItem(REF_KEY, JSON.stringify({ c: refNow, t: Date.now() })); } catch (e) {}
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+  }
+  function currentRef() {
+    if (refNow) return refNow;
+    try {
+      var r = JSON.parse(localStorage.getItem(REF_KEY) || 'null');
+      if (r && r.c && Date.now() - r.t < 90 * 86400000) return r.c;
+    } catch (e) {}
+    return '';
+  }
+  var refNote = document.getElementById('ref-note');
+  if (refNote && currentRef()) refNote.hidden = false;
+
   var days = [];
   var activeDate = null;
   var picked = null;
@@ -151,6 +172,7 @@
     var body = {};
     fd.forEach(function (v, k) { body[k] = String(v).trim(); });
     body.start = picked && picked.start;
+    body.ref = currentRef();
 
     var missing = !body.service ? 'Pick a package.'
       : !body.name ? 'Enter your name.'
@@ -176,6 +198,9 @@
       .then(function (r) { return r.json(); })
       .then(function (res) {
         if (!res.ok) throw new Error(res.error || 'Booking failed. Please try again.');
+        refNow = '';
+        try { localStorage.removeItem(REF_KEY); } catch (e) {}
+        if (refNote) refNote.hidden = true;
         form.hidden = true;
         scheduleEl.hidden = true;
         document.getElementById('tz-note').hidden = true;

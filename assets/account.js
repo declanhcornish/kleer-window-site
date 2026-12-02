@@ -318,11 +318,56 @@
     var past = data.visits.filter(function (v) { return new Date(v.end).getTime() <= now; });
     fillList(document.getElementById('dash-upcoming'), upcoming, true, 'Nothing scheduled yet.');
     fillList(document.getElementById('dash-past'), past, false, 'Your past visits will show up here.');
+    if (data.referral !== undefined) renderReferral(data.referral);
     var form = document.getElementById('profile-form');
     ['name', 'phone', 'email', 'address', 'city', 'zip'].forEach(function (k) { form[k].value = p[k] || ''; });
     if (keepFlash) return;
     show('dash');
+    if (read(REFER_KEY)) {
+      store(REFER_KEY, null);
+      var r = document.getElementById('refer');
+      if (!r.hidden) r.scrollIntoView({ block: 'start' });
+    }
   }
+
+  var REFER_KEY = 'kw-goto-refer';
+  var shortDate = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+
+  function renderReferral(ref) {
+    var box = document.getElementById('refer');
+    if (!ref || !ref.code) { box.hidden = true; return; }
+    box.hidden = false;
+    var link = location.origin + location.pathname.replace(/account\.html$/, '') + '?ref=' + ref.code;
+    if (location.hostname === 'kleerwindow.com' || location.hostname === 'www.kleerwindow.com') link = 'https://kleerwindow.com/?ref=' + ref.code;
+    document.getElementById('ref-link').value = link;
+    document.getElementById('ref-points').textContent = String(ref.points || 0);
+    document.getElementById('ref-how').textContent = 'Send your link to friends and neighbors. When someone books through it and we finish their cleaning, you get ' + ref.perReferral + ' points.';
+    var status = document.getElementById('ref-status');
+    status.textContent = ref.pending
+      ? (ref.pending === 1 ? '1 referred cleaning is on the schedule.' : ref.pending + ' referred cleanings are on the schedule.') + ' Points land once the job is done.'
+      : (ref.completed && ref.completed.length ? '' : 'No referrals yet. Your first one is a text away.');
+    var list = document.getElementById('ref-history');
+    list.innerHTML = '';
+    (ref.completed || []).forEach(function (h) {
+      var li = document.createElement('li');
+      li.textContent = shortDate.format(new Date(h.date + 'T12:00:00Z')) + ': friend\'s cleaning done, +' + h.points + ' points';
+      list.appendChild(li);
+    });
+    var share = document.getElementById('ref-share');
+    share.hidden = !navigator.share;
+  }
+
+  document.getElementById('ref-copy').addEventListener('click', function () {
+    var input = document.getElementById('ref-link');
+    var btn = this;
+    function done() { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy my link'; }, 2000); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(input.value).then(done, function () { input.select(); document.execCommand('copy'); done(); });
+    } else { input.select(); document.execCommand('copy'); done(); }
+  });
+  document.getElementById('ref-share').addEventListener('click', function () {
+    navigator.share({ title: 'Kleer Window', text: 'I use Kleer Window for my windows. Book through my link:', url: document.getElementById('ref-link').value }).catch(function () {});
+  });
 
   function loadAccount(token) {
     show('loading');
@@ -364,6 +409,11 @@
     store(PROFILE_KEY, null);
     show('auth');
   });
+
+  if (/refer/.test(location.hash)) {
+    store(REFER_KEY, '1');
+    document.getElementById('refer-intro').hidden = false;
+  }
 
   // A sign-in link lands here as #t=<token>. Keep it, then clean the address bar.
   var m = location.hash.match(/t=([A-Za-z0-9_\-.]+)/);

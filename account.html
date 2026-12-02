@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/styles.css?v=20261119a">
+  <link rel="stylesheet" href="assets/styles.css?v=20261202a">
 </head>
 <body class="account-page">
   <header class="nav solid">
@@ -38,6 +38,7 @@
             <a href="./#reviews">Reviews</a>
             <a href="./#faq">Questions</a>
             <a href="./#contact">Contact us</a>
+            <a href="#refer">Refer a friend</a>
           </div>
         </div>
       </nav>
@@ -53,6 +54,7 @@
         <header class="sec-head">
           <h2>Your account</h2>
         </header>
+        <p class="refer-intro" id="refer-intro" hidden>Create an account or sign in to get your referral link.</p>
         <p class="sub acct-intro">See every past and upcoming visit in one place, and book again without retyping your details. No password: we email you a sign-in link.</p>
 
         <div class="acct-tabs" role="tablist">
@@ -101,9 +103,27 @@
         <div class="dash-actions">
           <a class="btn" href="./#book">Book a cleaning <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
           <a class="btn btn-ghost" href="./#services">Get a quote</a>
+          <a class="btn btn-ghost" href="#refer">Refer a friend</a>
         </div>
 
         <p class="dash-flash" id="dash-flash" role="status" hidden></p>
+
+        <section class="dash-block refer" id="refer" hidden>
+          <p class="mono">Refer a friend</p>
+          <div class="refer-card">
+            <div class="refer-top">
+              <p class="refer-points"><span class="refer-num" id="ref-points">0</span> <span>points</span></p>
+              <p class="refer-how" id="ref-how"></p>
+            </div>
+            <div class="refer-link">
+              <input id="ref-link" type="text" readonly aria-label="Your referral link">
+              <button class="btn" type="button" id="ref-copy">Copy my link</button>
+              <button class="btn btn-ghost" type="button" id="ref-share" hidden>Share</button>
+            </div>
+            <p class="refer-status" id="ref-status" role="status"></p>
+            <ul class="refer-history" id="ref-history"></ul>
+          </div>
+        </section>
 
         <section class="dash-block">
           <p class="mono">Upcoming</p>
@@ -148,8 +168,8 @@
     </div>
   </footer>
 
-  <script src="assets/nav.js?v=20261119a"></script>
-  <script src="assets/config.js?v=20261119a"></script>
-  <script src="assets/account.js?v=20261119a"></script>
+  <script src="assets/nav.js?v=20261202a"></script>
+  <script src="assets/config.js?v=20261202a"></script>
+  <script src="assets/account.js?v=20261202a"></script>
 </body>
 </html>
