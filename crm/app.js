@@ -1,0 +1,457 @@
+/* Kleer CRM. Local-first: everything lives in this browser's localStorage. */
+(function(){
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+Math.round(n||0).toLocaleString();
+const pct=n=>isFinite(n)?Math.round(n*100)+'%':'n/a';
+const uid=()=>Math.random().toString(36).slice(2,10);
+const today=()=>new Date().toISOString().slice(0,10);
+const days=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
+const addMonths=(d,m)=>{const x=new Date(d+'T12:00');x.setMonth(x.getMonth()+m);return x.toISOString().slice(0,10)};
+const fmtDate=d=>d?new Date(d+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
+const streetOf=a=>String(a||'').replace(/^\d+\s+/,'').replace(/\b(Ct|Dr|Ln|Rd|St|Cir|Pl)\b\.?$/i,m=>m).trim();
+
+const HORIZON=8;const horizonLabel=()=>new Date(addMonths(today(),HORIZON)+'T12:00').toLocaleString('en-US',{month:'short',year:'numeric'});
+const DEFAULT_SETTINGS={rebookMonths:12,targets:{avgTicket:250,jobsPerDay:3,repeatRate:0.4,phoneCapture:1,reviewRate:0.25,postsPerWeek:3,businessCut:0.1}};
+
+const TABLES=['customers','jobs','streets','posts','accounts'];
+const API=window.KLEER_BOOKING_URL,TK='kleer-crm-token',CK='kleer-crm-cache',PK='kleer-crm-pending';
+let token=localStorage.getItem(TK)||'';
+let S=null,synced={},pending=[],pendingSettings=null,timer=null,flushing=false,loadError='';
+try{pending=JSON.parse(localStorage.getItem(PK))||[]}catch(e){}
+const blank=()=>({customers:[],jobs:[],streets:[],posts:[],accounts:[],settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS))});
+function setStatus(t){const el=document.getElementById('sync');if(el)el.textContent=t}
+function api(body){return fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)}).then(r=>r.json())}
+function snapshot(){synced={settings:JSON.stringify(S.settings)};TABLES.forEach(t=>{synced[t]={};S[t].forEach(r=>synced[t][r.id]=JSON.stringify(r))})}
+function adopt(r){
+  S={customers:r.customers||[],jobs:r.jobs||[],streets:r.streets||[],posts:r.posts||[],accounts:r.accounts||[],
+     settings:Object.assign(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),r.settings||{}),user:r.user,sheetUrl:r.sheetUrl};
+  S.settings.targets=Object.assign({},DEFAULT_SETTINGS.targets,S.settings.targets||{});
+  S.importedFrom=S.settings.importedFrom||'';
+  // Edits made offline go on top of what the server sent.
+  pending.forEach(op=>{const rows=S[op.t];if(!rows)return;const i=rows.findIndex(x=>x.id===(op.del||op.rec.id));if(op.del){if(i>=0)rows.splice(i,1)}else if(i>=0)rows[i]=op.rec;else rows.push(op.rec)});
+  snapshot();
+  if(pending.length){synced={settings:synced.settings};TABLES.forEach(t=>synced[t]={});pending=[];save()}
+  localStorage.setItem(CK,JSON.stringify(S));
+}
+function save(){
+  if(!S)return;
+  TABLES.forEach(t=>{const cur={};S[t].forEach(r=>{cur[r.id]=1;const j=JSON.stringify(r);if(synced[t][r.id]!==j){pending.push({t,rec:JSON.parse(j)});synced[t][r.id]=j}});
+    Object.keys(synced[t]).forEach(id=>{if(!cur[id]){pending.push({t,del:id});delete synced[t][id]}})});
+  const sj=JSON.stringify(S.settings);if(sj!==synced.settings){pendingSettings=JSON.parse(sj);synced.settings=sj}
+  localStorage.setItem(CK,JSON.stringify(S));localStorage.setItem(PK,JSON.stringify(pending));
+  if(pending.length||pendingSettings){setStatus('Saving...');clearTimeout(timer);timer=setTimeout(flush,700)}
+}
+async function flush(){
+  if(flushing||(!pending.length&&!pendingSettings))return;
+  flushing=true;
+  const ops=pending.splice(0),settings=pendingSettings;pendingSettings=null;
+  const last={};ops.forEach(o=>last[o.t+':'+(o.del||o.rec.id)]=o);
+  let failed=false;
+  try{
+    const r=await api({type:'crm_save',token,ops:Object.values(last),settings});
+    if(r.expired){pending=ops.concat(pending);return signOut()}
+    if(!r.ok)throw new Error(r.error);
+    setStatus('Saved');
+  }catch(e){failed=true;pending=ops.concat(pending);if(settings&&!pendingSettings)pendingSettings=settings;setStatus('Offline, will retry')}
+  finally{flushing=false;localStorage.setItem(PK,JSON.stringify(pending))}
+  if(pending.length||pendingSettings){clearTimeout(timer);timer=setTimeout(flush,failed?8000:300)}
+}
+async function load(){
+  try{
+    const r=await api({type:'crm_load',token});
+    if(r.expired)return signOut();
+    if(!r.ok)throw new Error(r.error||'Could not load');
+    adopt(r);loadError='';setStatus(r.imported?`Pulled ${r.imported} new jobs from the Finances sheet`:'Up to date');
+  }catch(e){loadError=e.message;setStatus('Offline: showing the last copy on this device')}
+}
+function signOut(){localStorage.removeItem(TK);localStorage.removeItem(CK);localStorage.removeItem(PK);token='';S=null;pending=[];render()}
+
+/* ---------- derived numbers ---------- */
+function stats(){
+  const done=S.jobs.filter(j=>j.status==='done');
+  const byC={};done.forEach(j=>(byC[j.cid]=byC[j.cid]||[]).push(j));
+  const custs=S.customers.map(c=>{
+    const js=(byC[c.id]||[]).sort((a,b)=>a.date<b.date?-1:1);
+    const last=js.length?js[js.length-1].date:'';
+    const upcoming=S.jobs.find(j=>j.cid===c.id&&j.status==='scheduled'&&j.date>=today());
+    return {...c,jobs:js,count:js.length,spent:js.reduce((s,j)=>s+(+j.amount||0),0),last,due:last?addMonths(last,S.settings.rebookMonths):'',upcoming};
+  });
+  const active=custs.filter(c=>c.count>0);
+  const rev=done.reduce((s,j)=>s+(+j.amount||0),0);
+  const workDays=new Set(done.map(j=>j.date)).size;
+  const repeat=active.filter(c=>new Set(c.jobs.map(j=>j.date)).size>1).length;
+  const byMonth={};done.forEach(j=>{const m=j.date.slice(0,7);byMonth[m]=(byMonth[m]||0)+(+j.amount||0)});
+  return {done,custs,active,rev,workDays,repeat,byMonth,avg:done.length?rev/done.length:0};
+}
+function townStats(st){
+  const t={};
+  st.done.forEach(j=>{const c=S.customers.find(x=>x.id===j.cid);if(!c)return;const k=c.town||'Unknown';
+    (t[k]=t[k]||{town:k,jobs:0,rev:0,cids:new Set(),streets:{}});t[k].jobs++;t[k].rev+=+j.amount||0;t[k].cids.add(c.id);
+    const s=streetOf(c.address);t[k].streets[s]=(t[k].streets[s]||0)+1});
+  S.streets.forEach(s=>{(t[s.town]=t[s.town]||{town:s.town,jobs:0,rev:0,cids:new Set(),streets:{}})});
+  return Object.values(t).map(x=>{
+    const list=S.streets.filter(s=>s.town===x.town);
+    const open=list.filter(s=>!s.hit).length;
+    const avg=x.jobs?x.rev/x.jobs:st.avg;
+    return {...x,customers:x.cids.size,avg,listed:list.length,knocked:list.length-open,open,priority:Math.round(avg*open)};
+  });
+}
+
+/* ---------- "what am I doing wrong" engine ---------- */
+function insights(st){
+  const out=[],T=S.settings.targets,n=st.active.length;
+  if(!n){out.push({sev:'warn',t:'No jobs logged yet',d:'Add a customer and log a job to start seeing insights.'});return out}
+  const repeatRate=st.repeat/n;
+  if(repeatRate<T.repeatRate)out.push({sev:'bad',t:`Only ${st.repeat} of ${n} customers have booked you twice`,d:`Repeat rate ${pct(repeatRate)}. Every one-time customer means paying to win a new one next season.`,fix:`Open Customers and filter "Due to rebook". Call that list before your May 1 start and offer a spring and fall plan.`});
+  const noPhone=st.active.filter(c=>!c.phone);
+  if(noPhone.length)out.push({sev:'bad',t:`${noPhone.length} customers have no phone number on file`,d:`That is ${pct(noPhone.length/n)} of your customers you cannot call to rebook or ask for a review.`,fix:'Rule for the crew: no job is marked done without a phone and a first name. Knock and leave a door hanger at these addresses in spring.'});
+  const noName=st.active.filter(c=>!c.name);
+  if(noName.length)out.push({sev:'warn',t:`${noName.length} customers have no name`,d:'Texts that start with a first name get answered. These do not have one.'});
+  const jpd=st.done.length/Math.max(st.workDays,1);
+  if(jpd<T.jobsPerDay)out.push({sev:'warn',t:`${jpd.toFixed(1)} jobs per work day`,d:`${st.done.length} jobs over ${st.workDays} days. Your target is ${T.jobsPerDay}.`,fix:'Stack jobs by street. Your best days were on one street (see Areas). Book neighbors back to back.'});
+  const months=Object.keys(st.byMonth).sort();
+  if(months.length){
+    const [y]=months[0].split('-');const dead=[];
+    for(let m=5;m<=10;m++){const k=`${y}-${String(m).padStart(2,'0')}`;if(!st.byMonth[k]&&k<today().slice(0,7))dead.push(new Date(k+'-15').toLocaleString('en-US',{month:'long'}))}
+    if(dead.length)out.push({sev:'bad',t:`$0 booked in ${dead.join(', ')}`,d:'The season stopped well before the weather did.',fix:'Pre-book fall cleanings in July while you are on site, and offer a fall add-on (gutters, screens) to every spring customer.'});
+  }
+  const cut=st.done.reduce((s,j)=>s+(+j.business||0),0);
+  if(st.rev&&cut/st.rev<T.businessCut)out.push({sev:'warn',t:`The business kept ${money(cut)} of ${money(st.rev)} (${pct(cut/st.rev)})`,d:'Almost everything went to payouts, so nothing builds up for the truck, ads or gear.',fix:`Set a fixed business cut per job. At ${pct(T.businessCut)} it would have been ${money(st.rev*T.businessCut)}.`});
+  const unsplit=st.done.filter(j=>(+j.business||0)+(+j.declan||0)+(+j.ryan||0)+(+j.other||0)<(+j.amount||0)-1);
+  if(unsplit.length)out.push({sev:'warn',t:`${unsplit.length} jobs have money that was never split`,d:unsplit.slice(0,6).map(j=>`${j.ref||fmtDate(j.date)}: ${money(j.amount-((+j.business||0)+(+j.declan||0)+(+j.ryan||0)+(+j.other||0)))} unassigned`).join(' / ')});
+  const small=st.done.filter(j=>+j.amount<100);
+  if(small.length)out.push({sev:'warn',t:`${small.length} jobs under $100`,d:`Average job is ${money(st.avg)}. Small jobs eat a trip for little money.`,fix:'Set a trip minimum (your strategy note says $75 to $150) and upsell screens and sills on small homes.'});
+  const g=S.accounts.find(a=>/google/i.test(a.platform));
+  const reviews=g?+g.reviews||0:0;
+  if(reviews/n<T.reviewRate)out.push({sev:'bad',t:`${reviews} Google reviews from ${n} customers`,d:`Review rate ${pct(reviews/n)}. Reviews are what make a stranger pick you over Fish Window Cleaning.`,fix:'Social tab has a review ask list. Text 5 a day from it.'});
+  const asked=S.customers.filter(c=>c.reviewAsked).length;
+  if(!asked)out.push({sev:'warn',t:'No review requests logged',d:'Mark each customer as asked from the Social tab so you can see who is left.'});
+  const staleQuotes=S.jobs.filter(j=>j.status==='quote'&&days(j.date,today())>5);
+  if(staleQuotes.length)out.push({sev:'bad',t:`${staleQuotes.length} quotes with no answer for 5+ days`,d:'Most lost quotes are never followed up, not turned down.',fix:'Call each one today. Open Customers and filter "Quotes".'});
+  const posts=S.posts.filter(p=>days(p.date,today())<=30).length;
+  if(posts<T.postsPerWeek*4)out.push({sev:'warn',t:`${posts} social posts in the last 30 days`,d:`Target is ${T.postsPerWeek} a week. See the Social tab for what to post.`});
+  const dense=townStats(st).flatMap(t=>Object.entries(t.streets).map(([s,c])=>({s,c,town:t.town}))).filter(x=>x.c>=4).sort((a,b)=>b.c-a.c);
+  if(dense.length)out.push({sev:'good',t:'Street density',d:dense.slice(0,4).map(x=>`${x.s}, ${x.town}: ${x.c} homes`).join(' / '),fix:'One yes on a street turns into four or five. Lead every canvass from a street where you already have a job.'});
+  return out;
+}
+
+/* ---------- views ---------- */
+const views={};
+function kpi(v,l){return `<div class="kpi"><b>${v}</b><span>${l}</span></div>`}
+function flags(list){return list.map(f=>`<div class="flag ${f.sev}"><div><b>${esc(f.t)}</b><p>${esc(f.d)}</p>${f.fix?`<p class="fix">Fix: ${esc(f.fix)}</p>`:''}</div></div>`).join('')}
+
+views.home=()=>{
+  const st=stats(),ins=insights(st);
+  const due=st.active.filter(c=>c.due&&c.due<=addMonths(today(),HORIZON)&&!c.upcoming);
+  const last=st.done.map(j=>j.date).sort().pop();
+  const upcoming=S.jobs.filter(j=>j.status==='scheduled'&&j.date>=today()).sort((a,b)=>a.date<b.date?-1:1);
+  return `<h1>Today</h1><p class="sub">${esc(S.importedFrom?('Season data: '+S.importedFrom+'. '):'')}Everything below is computed from your own jobs.</p>
+  <div class="kpis">
+    ${kpi(st.active.length,'customers')}
+    ${kpi(st.done.length,'jobs done')}
+    ${kpi(money(st.rev),'revenue')}
+    ${kpi(money(st.avg),'average job')}
+    ${kpi(pct(st.repeat/Math.max(st.active.length,1)),'repeat customers')}
+    ${kpi(due.length,'due to rebook by '+horizonLabel())}
+  </div>
+  <div class="src">Last job logged ${fmtDate(last)||'never'}.</div>
+  <h2>What you are doing wrong</h2>${flags(ins.filter(f=>f.sev!=='good'))||'<div class="empty">Nothing flagged.</div>'}
+  <h2>What is working</h2>${flags(ins.filter(f=>f.sev==='good'))||'<div class="empty">Not enough data yet.</div>'}
+  <div class="grid2">
+    <div><h2>Upcoming jobs</h2>${upcoming.length?tableJobs(upcoming):'<div class="empty">Nothing scheduled. Log one from a customer.</div>'}</div>
+    <div><h2>Revenue by month</h2>${monthBars(st)}</div>
+  </div>`;
+};
+function monthBars(st){
+  const ms=Object.keys(st.byMonth).sort();if(!ms.length)return '<div class="empty">No revenue yet.</div>';
+  const max=Math.max(...Object.values(st.byMonth));
+  return `<div class="card">${ms.map(m=>`<div class="row" style="margin:6px 0"><span style="width:44px" class="score">${new Date(m+'-15').toLocaleString('en-US',{month:'short'})}</span><div class="bar" style="flex:1"><i style="width:${st.byMonth[m]/max*100}%"></i></div><span style="width:70px;text-align:right">${money(st.byMonth[m])}</span></div>`).join('')}</div>`;
+}
+function tableJobs(js){
+  return `<div class="tbl"><table><tr><th>Date</th><th>Customer</th><th>Status</th><th class="n">Amount</th></tr>${js.map(j=>{const c=S.customers.find(x=>x.id===j.cid)||{};return `<tr class="click" data-cust="${c.id}"><td>${fmtDate(j.date)}</td><td>${esc(c.name||c.address)}</td><td><span class="pill">${j.status}</span></td><td class="n">${money(j.amount)}</td></tr>`}).join('')}</table></div>`;
+}
+
+let custFilter='all',custQ='',custSort='last';
+views.customers=()=>{
+  const st=stats();let list=st.custs;
+  const q=custQ.toLowerCase();
+  if(q)list=list.filter(c=>[c.name,c.phone,c.address,c.town,c.email,c.notes].join(' ').toLowerCase().includes(q));
+  const soon=addMonths(today(),HORIZON);
+  const F={all:()=>true,due:c=>c.due&&c.due<=soon&&!c.upcoming,nophone:c=>!c.phone,top:c=>c.spent>=300,quotes:c=>S.jobs.some(j=>j.cid===c.id&&j.status==='quote'),commercial:c=>c.type==='commercial'};
+  list=list.filter(F[custFilter]);
+  const sorters={last:(a,b)=>(b.last||'').localeCompare(a.last||''),spent:(a,b)=>b.spent-a.spent,town:(a,b)=>(a.town+a.address).localeCompare(b.town+b.address),name:(a,b)=>(a.name||'~').localeCompare(b.name||'~')};
+  list.sort(sorters[custSort]);
+  const chip=(k,l)=>`<button class="sm ${custFilter===k?'':'ghost'}" data-filter="${k}">${l}</button>`;
+  return `<h1>Customers</h1><p class="sub">${st.active.length} paying customers, ${S.customers.length-st.active.length} leads or quotes. Click a row to open it.</p>
+  <div class="row"><input type="search" id="q" placeholder="Search name, phone, street, town" value="${esc(custQ)}"><button id="addCust">Add customer</button></div>
+  <div class="row">${chip('all','All')}${chip('due','Due to rebook')}${chip('quotes','Open quotes')}${chip('nophone','No phone')}${chip('top','$300+')}${chip('commercial','Commercial')}
+  <select id="sort"><option value="last">Sort: last clean</option><option value="spent">Sort: spent</option><option value="town">Sort: town and street</option><option value="name">Sort: name</option></select></div>
+  ${list.length?`<div class="tbl"><table><tr><th>Name</th><th>Address</th><th>Town</th><th>Phone</th><th class="n">Jobs</th><th class="n">Spent</th><th>Last clean</th><th>Rebook</th></tr>
+  ${list.map(c=>`<tr class="click" data-cust="${c.id}"><td>${c.name?esc(c.name):'<span class="pill warn">no name</span>'}</td><td>${esc(c.address)}</td><td>${esc(c.town)}</td><td>${c.phone?`<a href="tel:${esc(c.phone.replace(/[^\d]/g,''))}" style="color:var(--accent)">${esc(c.phone)}</a>`:'<span class="pill bad">missing</span>'}</td><td class="n">${c.count}</td><td class="n">${money(c.spent)}</td><td>${fmtDate(c.last)}</td><td>${c.upcoming?`<span class="pill good">booked ${fmtDate(c.upcoming.date)}</span>`:c.due?`<span class="pill ${c.due<=soon?'warn':''}">${fmtDate(c.due)}</span>`:''}</td></tr>`).join('')}</table></div>`:'<div class="empty">No customers match.</div>'}`;
+};
+
+views.areas=()=>{
+  const st=stats(),ts=townStats(st);
+  const ranked=[...ts].filter(t=>t.open).sort((a,b)=>b.priority-a.priority);
+  const perf=[...ts].filter(t=>t.jobs).sort((a,b)=>b.rev-a.rev);
+  const maxRev=Math.max(1,...perf.map(t=>t.rev));
+  const streetsAll=ts.flatMap(t=>Object.entries(t.streets).map(([s,c])=>({s,c,town:t.town}))).sort((a,b)=>b.c-a.c).slice(0,12);
+  const weak=perf.filter(t=>t.jobs<=3);
+  return `<h1>Areas</h1><p class="sub">Where your money comes from, where to knock next, and where you are thin.</p>
+  <h2>Hit these next</h2>
+  <p class="score">Priority = average job in that town x streets on your list you have not knocked. Towns with no jobs yet use your overall average (${money(st.avg)}).</p>
+  ${ranked.length?`<div class="tbl"><table><tr><th>#</th><th>Town</th><th class="n">Avg job</th><th class="n">Streets left</th><th class="n">Potential</th><th>Next streets</th></tr>
+  ${ranked.map((t,i)=>`<tr><td>${i+1}</td><td>${esc(t.town)}</td><td class="n">${money(t.avg)}${t.jobs?'':' <span class="pill">est.</span>'}</td><td class="n">${t.open} of ${t.listed}</td><td class="n">${money(t.priority)}</td><td class="score">${S.streets.filter(s=>s.town===t.town&&!s.hit).slice(0,4).map(s=>esc(s.street)).join(', ')}</td></tr>`).join('')}</table></div>`:'<div class="empty">Every listed street is knocked. Add streets below.</div>'}
+  <div class="grid2">
+  <div><h2>Where the money came from</h2><div class="card">${perf.map(t=>`<div style="margin:8px 0"><div class="row" style="margin:0;justify-content:space-between"><b>${esc(t.town)}</b><span class="score"><b>${money(t.rev)}</b> / ${t.jobs} jobs / avg ${money(t.avg)}</span></div><div class="bar"><i style="width:${t.rev/maxRev*100}%"></i></div></div>`).join('')}</div></div>
+  <div><h2>Best streets</h2><div class="tbl"><table><tr><th>Street</th><th>Town</th><th class="n">Homes</th></tr>${streetsAll.map(x=>`<tr><td>${esc(x.s)}</td><td>${esc(x.town)}</td><td class="n">${x.c}</td></tr>`).join('')}</table></div>
+  ${weak.length?`<h2>Thin areas</h2><div class="card score">${weak.map(t=>`<b>${esc(t.town)}</b>: ${t.jobs} job${t.jobs>1?'s':''}, avg ${money(t.avg)}`).join('<br>')}<p>High average tickets with few jobs (Novi especially) mean the demand is there and you have not worked it. One canvass day there is worth several in town.</p></div>`:''}
+  </div></div>
+  <h2>Canvassing checklist</h2><p class="score">Click a street to mark it knocked. Green = done.</p>
+  ${[...new Set(S.streets.map(s=>s.town))].map(town=>`<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(town)}</b><span class="score">${S.streets.filter(s=>s.town===town&&s.hit).length} of ${S.streets.filter(s=>s.town===town).length} knocked</span></div><div class="streets">${S.streets.filter(s=>s.town===town).map(s=>`<span class="street ${s.hit?'hit':''}" data-street="${s.id}">${esc(s.street)}</span>`).join('')}</div></div>`).join('')}
+  <div class="row"><input id="newTown" placeholder="Town"><input id="newStreet" placeholder="Street or neighborhood"><button id="addStreet">Add to checklist</button></div>`;
+};
+
+views.improve=()=>{
+  const st=stats(),T=S.settings.targets,n=Math.max(st.active.length,1);
+  const g=S.accounts.find(a=>/google/i.test(a.platform));
+  const posts30=S.posts.filter(p=>days(p.date,today())<=30).length;
+  const cut=st.rev?st.done.reduce((s,j)=>s+(+j.business||0),0)/st.rev:0;
+  const M=[
+    ['Average job',money(st.avg),money(T.avgTicket),st.avg/T.avgTicket,'Sell the Full package first. Add screens, sills and tracks as line items.'],
+    ['Jobs per work day',(st.done.length/Math.max(st.workDays,1)).toFixed(1),T.jobsPerDay,(st.done.length/Math.max(st.workDays,1))/T.jobsPerDay,'Book by street. Two crews on big days.'],
+    ['Repeat customers',pct(st.repeat/n),pct(T.repeatRate),(st.repeat/n)/T.repeatRate,'Offer a spring and fall plan at every job. Rebook before you leave the driveway.'],
+    ['Phone on file',pct(st.active.filter(c=>c.phone).length/n),pct(T.phoneCapture),(st.active.filter(c=>c.phone).length/n)/T.phoneCapture,'No phone, no done. Make it the crew rule.'],
+    ['Google reviews per customer',pct((g?+g.reviews||0:0)/n),pct(T.reviewRate),((g?+g.reviews||0:0)/n)/T.reviewRate,'Text the review link the same evening as the job.'],
+    ['Posts per week (last 30 days)',(posts30/4.3).toFixed(1),T.postsPerWeek,(posts30/4.3)/T.postsPerWeek,'One before and after per job day covers it.'],
+    ['Business cut of revenue',pct(cut),pct(T.businessCut),cut/T.businessCut,'Fixed percent off the top of every job before payouts.']
+  ];
+  M.sort((a,b)=>a[3]-b[3]);
+  return `<h1>Get better at</h1><p class="sub">Your numbers against your targets, weakest first. Change targets in the Data tab.</p>
+  <div class="tbl"><table><tr><th>Skill</th><th class="n">You</th><th class="n">Target</th><th style="width:28%">Progress</th><th>How to move it</th></tr>
+  ${M.map(m=>{const r=Math.max(0,Math.min(1,m[3]||0));const cls=r>=1?'good':r>=.6?'warn':'bad';return `<tr><td><b>${m[0]}</b></td><td class="n">${m[1]}</td><td class="n">${m[2]}</td><td><div class="bar"><i style="width:${r*100}%;background:var(--${cls})"></i></div></td><td class="score">${m[4]}</td></tr>`}).join('')}</table></div>
+  <h2>Crew payouts this season</h2>${payouts(st)}`;
+};
+function payouts(st){
+  const sum=k=>st.done.reduce((s,j)=>s+(+j[k]||0),0);
+  return `<div class="kpis">${kpi(money(sum('declan')),'Declan')}${kpi(money(sum('ryan')),'Ryan (Mos)')}${kpi(money(sum('other')),'Helpers')}${kpi(money(sum('business')),'Business')}</div>`;
+}
+
+views.social=()=>{
+  const st=stats();
+  const lastPost=S.posts.map(p=>p.date).sort().pop();
+  const big=[...st.done].sort((a,b)=>b.amount-a.amount).slice(0,3).map(j=>S.customers.find(c=>c.id===j.cid)).filter(Boolean);
+  const dense=townStats(st).flatMap(t=>Object.entries(t.streets).map(([s,c])=>({s,c,town:t.town}))).filter(x=>x.c>=4).sort((a,b)=>b.c-a.c);
+  const unposted=S.jobs.filter(j=>j.status==='done'&&j.photos&&!j.posted).length;
+  const asks=st.active.filter(c=>c.phone&&!c.reviewAsked&&!c.reviewLeft).sort((a,b)=>(b.last||'').localeCompare(a.last||''));
+  const needs=[];
+  S.accounts.forEach(a=>{
+    if(/google/i.test(a.platform)&&a.note)needs.push(`Google: ${a.note}`);
+    if(a.platform==='Instagram'&&(!a.lastPost))needs.push('Instagram has never posted. Start with 9 before and after posts so the grid looks real on day one.');
+    if(a.platform==='Facebook'&&a.lastPost&&days(a.lastPost,today())>30)needs.push(`Facebook has been quiet for ${days(a.lastPost,today())} days. Post your spring opening date and the booking link.`);
+    if(a.platform==='TikTok'&&/no account/i.test(a.note))needs.push('No TikTok. Squeegee pulls and before and after reveals are the format that travels for window cleaners.');
+  });
+  if(!st.done.some(j=>j.photos))needs.push('No job is marked with photos. Every job: one before and one after from the same spot. Tick "photos" when you log it.');
+  if(unposted)needs.push(`${unposted} jobs have photos that were never posted.`);
+  const tpl='Hi {name}, thanks for having Kleer Window out. If you were happy with the windows, a quick Google review would mean a lot to a small local crew: {link}';
+  return `<h1>Social</h1><p class="sub">What your accounts need, what to post, and who to ask for a review.</p>
+  <h2>What your social needs</h2>${needs.length?needs.map(n=>`<div class="flag"><div><b>${esc(n)}</b></div></div>`).join(''):'<div class="empty">Nothing flagged.</div>'}
+  <h2>Accounts</h2><div class="tbl"><table><tr><th>Platform</th><th>Handle</th><th class="n">Followers</th><th class="n">Reviews</th><th>Last post</th><th>Source</th><th></th></tr>
+  ${S.accounts.map(a=>`<tr><td>${esc(a.platform)}</td><td>${esc(a.handle)}</td><td class="n">${esc(a.followers)}</td><td class="n">${esc(a.reviews)}${a.rating?' ('+esc(a.rating)+')':''}</td><td>${fmtDate(a.lastPost)||'none'}</td><td class="score">${esc(a.source)}</td><td><button class="sm ghost" data-acct="${a.id}">Update</button></td></tr>`).join('')}</table></div>
+  <h2>Post ideas from your real jobs</h2><div class="card">
+  ${dense.slice(0,3).map(x=>`<p><b>"${x.c} homes on ${esc(x.s)}."</b> <span class="score">A street shot with every house you cleaned on ${esc(x.s)}, ${esc(x.town)}. Neighbors trust neighbors.</span></p>`).join('')}
+  ${big.map(c=>`<p><b>Big job: ${esc(c.address)}, ${esc(c.town)}.</b> <span class="score">If you have photos, this is your best before and after. Caption it with the town, never the house number.</span></p>`).join('')}
+  <p><b>Spring opening.</b> <span class="score">"Cleanings start May 1. Book online at kleerwindow.com." Post it March 1, April 1 and April 25.</span></p>
+  <p><b>Meet the crew.</b> <span class="score">Declan, Mos and the helpers on the truck. Local faces beat logos.</span></p></div>
+  <h2>Post log <button class="sm" id="addPost" style="margin-left:8px">Log a post</button></h2>
+  ${S.posts.length?`<div class="tbl"><table><tr><th>Date</th><th>Platform</th><th>What</th><th class="n">Views</th><th class="n">Leads</th></tr>${[...S.posts].sort((a,b)=>b.date.localeCompare(a.date)).map(p=>`<tr><td>${fmtDate(p.date)}</td><td>${esc(p.platform)}</td><td>${p.link?`<a style="color:var(--accent)" href="${esc(p.link)}" target="_blank" rel="noopener">${esc(p.kind||'post')}</a>`:esc(p.kind)}</td><td class="n">${esc(p.views)}</td><td class="n">${esc(p.leads)}</td></tr>`).join('')}</table></div><p class="src">Last post ${fmtDate(lastPost)}.</p>`:'<div class="empty">No posts logged yet. Log each one here to see what actually brings leads.</div>'}
+  <h2>Review ask list (${asks.length})</h2><p class="score">Most recent customers first. Copy the text, send it from your phone, then mark asked. Never offer anything in exchange for a review, Google removes those.</p>
+  <div class="row"><input id="reviewLink" placeholder="Paste your Google review link once" value="${esc(S.settings.reviewLink||'')}" style="flex:1"></div>
+  ${asks.length?`<div class="tbl"><table><tr><th>Name</th><th>Phone</th><th>Last clean</th><th></th></tr>${asks.slice(0,25).map(c=>`<tr><td>${esc(c.name||c.address)}</td><td>${esc(c.phone)}</td><td>${fmtDate(c.last)}</td><td style="white-space:nowrap"><button class="sm ghost" data-copy="${c.id}">Copy text</button> <button class="sm" data-asked="${c.id}">Mark asked</button></td></tr>`).join('')}</table></div>`:'<div class="empty">Everyone with a phone has been asked.</div>'}
+  <template id="tpl">${esc(tpl)}</template>`;
+};
+
+views.settings=()=>{
+  const T=S.settings.targets;
+  return `<h1>Data</h1><p class="sub">Everything saves to your private Google Sheet and syncs between you and Mos.</p>
+  <div class="card"><div class="row"><button id="exp">Download backup (.json)</button><button class="ghost" id="expCsv">Customers to CSV</button><label class="btn" style="background:transparent;color:var(--text);border:1px solid var(--line)">Restore backup<input type="file" id="imp" accept=".json" hidden></label></div>
+  <p class="src">${esc(S.importedFrom?('Started from: '+S.importedFrom):'')}</p></div>
+  <h2>Targets</h2><div class="card"><div class="grid2">
+  ${[['avgTicket','Average job ($)',1],['jobsPerDay','Jobs per work day',1],['repeatRate','Repeat customers (%)',100],['phoneCapture','Phone on file (%)',100],['reviewRate','Reviews per customer (%)',100],['postsPerWeek','Posts per week',1],['businessCut','Business cut (%)',100]].map(([k,l,m])=>`<label class="score">${l}<input type="number" data-target="${k}" data-mult="${m}" value="${+(T[k]*m).toFixed(2)}"></label>`).join('')}
+  <label class="score">Rebook after (months)<input type="number" id="rebook" value="${S.settings.rebookMonths}"></label></div></div>
+  <h2>Account</h2><div class="card"><p class="score">Signed in as <b>${esc(S.user||'')}</b>. ${S.sheetUrl?`<a style="color:var(--accent)" href="${esc(S.sheetUrl)}" target="_blank" rel="noopener">Open the data sheet</a>`:''}</p>
+  <p class="score">New rows Mos adds to the Finances sheet show up here the next time the CRM loads.</p><button class="ghost" id="signout">Sign out on this device</button></div>`;
+};
+
+
+/* ---------- built-in spreadsheet ---------- */
+let sheetMode='customers',sheetQ='';
+const SHEET_COLS={
+  customers:[['name','Name',150],['address','Address',190],['town','Town',110],['phone','Phone',130],['email','Email',190],['type','Type',100,['residential','commercial']],['source','Found us via',120],['notes','Notes',220]],
+  jobs:[['date','Date',130,'date'],['cid','Customer',230,'cust'],['status','Status',105,['quote','scheduled','done','lost']],['amount','Amount',85,'num'],['pkg','Package',110,['','Full','Standard','Basic','Gutters','Siding','Commercial']],['business','Business',85,'num'],['declan','Declan',80,'num'],['ryan','Ryan',80,'num'],['other','Helpers',80,'num'],['notes','Notes',200]]
+};
+const custLabel=c=>c?[c.name,[c.address,c.town].filter(Boolean).join(', ')].filter(Boolean).join(' | '):'';
+function cell(tbl,r,[k,,w,kind]){
+  const v=r[k]??'';const a=`data-tbl="${tbl}" data-id="${r.id}" data-k="${k}" style="width:${w}px"`;
+  if(Array.isArray(kind))return `<select class="cell" ${a}>${kind.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`;
+  if(kind==='cust')return `<input class="cell" list="custList" ${a} value="${esc(custLabel(S.customers.find(c=>c.id===v)))}">`;
+  return `<input class="cell" ${a} type="${kind==='date'?'date':kind==='num'?'number':'text'}" value="${esc(v)}">`;
+}
+views.sheet=()=>{
+  const st=stats(),q=sheetQ.toLowerCase(),cols=SHEET_COLS[sheetMode];
+  let rows;
+  if(sheetMode==='customers'){
+    const info={};st.custs.forEach(c=>info[c.id]=c);
+    rows=[...S.customers].filter(c=>!q||[c.name,c.address,c.town,c.phone,c.email,c.notes].join(' ').toLowerCase().includes(q)).sort((a,b)=>(a.town+a.address).localeCompare(b.town+b.address)).map(c=>({r:c,extra:`<td class="n score">${info[c.id]?.count||0}</td><td class="score">${fmtDate(info[c.id]?.last)}</td>`}));
+  }else{
+    rows=[...S.jobs].filter(j=>{if(!q)return true;const c=S.customers.find(x=>x.id===j.cid);return [custLabel(c),j.status,j.notes,j.date].join(' ').toLowerCase().includes(q)}).sort((a,b)=>b.date.localeCompare(a.date)).map(j=>({r:j,extra:''}));
+  }
+  const tab=(k,l,n)=>`<button class="sm ${sheetMode===k?'':'ghost'}" data-sheet="${k}">${l} (${n})</button>`;
+  return `<h1>Sheet</h1><p class="sub">Type straight into any cell. It saves on its own and Mos sees it on his phone. No Google Sheet needed.</p>
+  <div class="row">${tab('customers','Customers',S.customers.length)}${tab('jobs','Jobs',S.jobs.length)}<input type="search" id="sheetQ" placeholder="Filter rows" value="${esc(sheetQ)}"><button id="addRow">Add ${sheetMode==='customers'?'customer':'job'}</button></div>
+  <div class="tbl sheet"><table><tr>${cols.map(c=>`<th>${c[1]}</th>`).join('')}${sheetMode==='customers'?'<th class="n">Jobs</th><th>Last clean</th>':''}<th></th></tr>
+  ${rows.map(({r,extra})=>`<tr>${cols.map(c=>`<td>${cell(sheetMode,r,c)}</td>`).join('')}${extra}<td><button class="sm ghost" data-delrow="${r.id}" title="Delete row">Delete</button></td></tr>`).join('')||`<tr><td colspan="12" class="empty">No rows.</td></tr>`}</table></div>
+  <datalist id="custList">${S.customers.map(c=>`<option value="${esc(custLabel(c))}">`).join('')}</datalist>
+  ${sheetMode==='customers'?`<h2>Add a batch</h2><div class="card"><p class="score">Copy rows from Excel, Google Sheets or your phone's notes and paste them here, one customer per line. Columns in this order: Name, Address, Town, Phone, Email. Anyone already in the CRM (same address and town, or same phone) is skipped.</p>
+  <textarea id="paste" rows="5" style="width:100%" placeholder="Name, Address, Town, Phone, Email (one customer per line)"></textarea><div class="row" style="margin-top:8px"><button id="doPaste">Add these customers</button><span class="score" id="pasteMsg"></span></div></div>`:''}`;
+};
+function sheetEdit(el){
+  const tbl=el.dataset.tbl,rec=S[tbl].find(x=>x.id===el.dataset.id);if(!rec)return;
+  const k=el.dataset.k;let v=el.value.trim();
+  if(k==='cid'){
+    let c=S.customers.find(x=>custLabel(x)===v);
+    if(!c&&v){c={id:uid(),name:'',phone:'',email:'',address:v,town:'',type:'residential',source:'',notes:'',reviewAsked:'',reviewLeft:false,created:today()};S.customers.push(c)}
+    v=c?c.id:'';
+  }
+  if(['amount','business','declan','ryan','other'].includes(k))v=+v||0;
+  rec[k]=v;save();
+  el.classList.add('saved');setTimeout(()=>el.classList.remove('saved'),900);
+}
+function pasteCustomers(text){
+  const norm=p=>String(p||'').replace(/\D/g,'').slice(-10);
+  let added=0,skipped=0;
+  text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).forEach(line=>{
+    const f=(line.includes('\t')?line.split('\t'):line.split(/\s*,\s*/)).map(x=>x.trim());
+    if(/^name$/i.test(f[0]))return;
+    const [name='',address='',town='',phone='',email='']=f;
+    if(!name&&!address&&!phone)return;
+    const dup=S.customers.some(c=>(address&&(c.address+'|'+c.town).toLowerCase()===(address+'|'+town).toLowerCase())||(norm(phone).length===10&&norm(c.phone)===norm(phone)));
+    if(dup){skipped++;return}
+    S.customers.push({id:uid(),name,phone,email,address,town,type:'residential',source:'',notes:'',reviewAsked:'',reviewLeft:false,created:today()});added++;
+  });
+  save();return {added,skipped};
+}
+
+/* ---------- dialogs ---------- */
+function openDlg(html,onSubmit){
+  const f=$('#dlgForm');f.innerHTML=html+`<div class="actions"><button value="cancel" class="ghost" formnovalidate>Cancel</button><button value="ok">Save</button></div>`;
+  const d=$('#dlg');d.returnValue='';
+  d.onclose=()=>{if(d.returnValue==='ok'){onSubmit(Object.fromEntries(new FormData(f)),f);save();render()}};
+  d.showModal();
+}
+const field=(n,l,v='',t='text')=>`<label>${l}<input name="${n}" type="${t}" value="${esc(v)}"></label>`;
+function custDialog(id){
+  const c=S.customers.find(x=>x.id===id)||{id:uid(),name:'',phone:'',email:'',address:'',town:'',type:'residential',source:'',notes:'',reviewAsked:'',reviewLeft:false,created:today(),_new:true};
+  const js=S.jobs.filter(j=>j.cid===c.id).sort((a,b)=>b.date.localeCompare(a.date));
+  openDlg(`<h1 style="font-size:20px">${c._new?'New customer':esc(c.name||c.address)}</h1>
+  ${field('name','Name',c.name)}${field('phone','Phone',c.phone,'tel')}${field('email','Email',c.email,'email')}
+  <div class="grid2">${field('address','Address',c.address)}${field('town','Town',c.town)}</div>
+  <div class="grid2"><label>Type<select name="type"><option ${c.type==='residential'?'selected':''}>residential</option><option ${c.type==='commercial'?'selected':''}>commercial</option></select></label>${field('source','How they found you',c.source)}</div>
+  <label>Notes<textarea name="notes" rows="2">${esc(c.notes)}</textarea></label>
+  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="reviewLeft" ${c.reviewLeft?'checked':''}> Left a Google review</label>
+  ${c._new?'':`<h2 style="margin:8px 0 0">Jobs <button type="button" class="sm" id="addJob">Log job</button></h2>${js.length?js.map(j=>`<div class="row score" style="margin:0"><span style="width:100px">${fmtDate(j.date)}</span><span class="pill">${j.status}</span><b>${money(j.amount)}</b><span>${esc(j.ref||'')} ${esc(j.pkg||'')}</span><button type="button" class="sm ghost" data-editjob="${j.id}">Edit</button></div>`).join(''):'<div class="empty">No jobs yet.</div>'}`}`,
+  v=>{Object.assign(c,{name:v.name.trim(),phone:v.phone.trim(),email:v.email.trim(),address:v.address.trim(),town:v.town.trim(),type:v.type,source:v.source,notes:v.notes,reviewLeft:!!v.reviewLeft});if(c._new){delete c._new;S.customers.push(c)}});
+  const aj=$('#addJob');if(aj)aj.onclick=()=>{$('#dlg').close('cancel');jobDialog(c.id)};
+  document.querySelectorAll('[data-editjob]').forEach(b=>b.onclick=()=>{$('#dlg').close('cancel');jobDialog(c.id,b.dataset.editjob)});
+}
+function jobDialog(cid,jid){
+  const j=S.jobs.find(x=>x.id===jid)||{id:uid(),cid,date:today(),status:'done',amount:'',business:'',declan:'',ryan:'',other:'',pkg:'',photos:false,posted:false,notes:'',_new:true};
+  openDlg(`<h1 style="font-size:20px">${j._new?'Log a job':'Edit job'}</h1>
+  <div class="grid2">${field('date','Date',j.date,'date')}<label>Status<select name="status">${['quote','scheduled','done','lost'].map(s=>`<option ${j.status===s?'selected':''}>${s}</option>`).join('')}</select></label></div>
+  <div class="grid2">${field('amount','Amount ($)',j.amount,'number')}<label>Package<select name="pkg">${['','Full','Standard','Basic','Commercial'].map(s=>`<option ${j.pkg===s?'selected':''}>${s}</option>`).join('')}</select></label></div>
+  <div class="grid2">${field('business','Business cut',j.business,'number')}${field('declan','Declan',j.declan,'number')}${field('ryan','Ryan',j.ryan,'number')}${field('other','Helpers',j.other,'number')}</div>
+  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="photos" ${j.photos?'checked':''}> Took before and after photos</label>
+  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="posted" ${j.posted?'checked':''}> Posted them</label>
+  <label>Notes<textarea name="notes" rows="2">${esc(j.notes)}</textarea></label>`,
+  v=>{Object.assign(j,{date:v.date,status:v.status,amount:+v.amount||0,pkg:v.pkg,business:+v.business||0,declan:+v.declan||0,ryan:+v.ryan||0,other:+v.other||0,photos:!!v.photos,posted:!!v.posted,notes:v.notes});if(j._new){delete j._new;S.jobs.push(j)}});
+}
+function acctDialog(id){
+  const a=S.accounts.find(x=>x.id===id);
+  openDlg(`<h1 style="font-size:20px">${esc(a.platform)}</h1>${field('handle','Handle',a.handle)}<div class="grid2">${field('followers','Followers',a.followers,'number')}${field('reviews','Reviews',a.reviews,'number')}${field('rating','Rating',a.rating,'number')}${field('lastPost','Last post',a.lastPost,'date')}</div><label>Note<textarea name="note" rows="2">${esc(a.note)}</textarea></label>`,
+  v=>Object.assign(a,v,{source:'Updated by you, '+fmtDate(today())}));
+}
+function postDialog(){
+  openDlg(`<h1 style="font-size:20px">Log a post</h1><div class="grid2">${field('date','Date',today(),'date')}<label>Platform<select name="platform"><option>Instagram</option><option>Facebook</option><option>TikTok</option><option>Google</option><option>Nextdoor</option></select></label></div>${field('kind','What was it (before and after, crew, promo)')}${field('link','Link')}<div class="grid2">${field('views','Views','','number')}${field('leads','Leads it brought','','number')}</div>`,
+  v=>S.posts.push({id:uid(),...v}));
+}
+
+/* ---------- router + events ---------- */
+views.signin=()=>`<div class="card" style="max-width:420px;margin:60px auto"><h1>Sign in</h1><p class="sub">Enter your email. If it has access, a sign-in link arrives in a minute. Check Trash and Spam if you do not see it.</p>
+  <form id="signin" class="row"><input type="email" id="email" placeholder="you@gmail.com" required style="flex:1"><button>Email me a link</button></form><p class="score" id="signinMsg"></p></div>`;
+views.loading=()=>`<div class="empty" style="margin-top:60px">${loadError?esc('Could not load: '+loadError):'Loading your customers...'}</div>`;
+function render(){
+  if(!token||!S){$('#view').innerHTML=token?views.loading():views.signin();document.querySelector('nav').style.visibility='hidden';return}
+  document.querySelector('nav').style.visibility='';
+  const r=(location.hash.slice(1)||'home');const v=views[r]?r:'home';
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+v));
+  $('#view').innerHTML=views[v]();
+  const sort=$('#sort');if(sort)sort.value=custSort;
+}
+window.addEventListener('hashchange',render);
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-sheet],[data-delrow],#addRow,#doPaste,[data-cust],[data-filter],[data-street],[data-acct],[data-copy],[data-asked],#addCust,#addStreet,#addPost,#exp,#expCsv,#signout');
+  if(!t||t.closest('dialog'))return;
+  if(t.dataset.sheet){sheetMode=t.dataset.sheet;return render()}
+  if(t.dataset.delrow){const id=t.dataset.delrow;
+    if(sheetMode==='customers'){const n=S.jobs.filter(j=>j.cid===id).length;const c=S.customers.find(x=>x.id===id);if(!confirm(`Delete ${c.name||c.address||'this customer'}${n?` and their ${n} job${n>1?'s':''}`:''}? This cannot be undone.`))return;S.customers=S.customers.filter(x=>x.id!==id);S.jobs=S.jobs.filter(j=>j.cid!==id)}
+    else{if(!confirm('Delete this job? This cannot be undone.'))return;S.jobs=S.jobs.filter(x=>x.id!==id)}
+    save();return render()}
+  if(t.id==='addRow'){sheetQ='';
+    if(sheetMode==='customers')S.customers.unshift({id:uid(),name:'',phone:'',email:'',address:'',town:'',type:'residential',source:'',notes:'',reviewAsked:'',reviewLeft:false,created:today()});
+    else S.jobs.unshift({id:uid(),cid:'',ref:'',src:'',date:today(),status:'scheduled',amount:0,business:0,declan:0,ryan:0,other:0,pkg:'',photos:false,posted:false,notes:''});
+    save();render();if(sheetMode==='customers'){const f=document.querySelector('.sheet .cell');if(f){const sc=document.querySelector('.sheet table tr:nth-child(2) .cell');(sc||f).focus()}}return}
+  if(t.id==='doPaste'){const r=pasteCustomers($('#paste').value);$('#paste').value='';render();$('#pasteMsg').textContent=`Added ${r.added}. Skipped ${r.skipped} already in the CRM.`;return}
+  if(t.dataset.cust)return custDialog(t.dataset.cust);
+  if(t.dataset.filter){custFilter=t.dataset.filter;return render()}
+  if(t.dataset.street){const s=S.streets.find(x=>x.id===t.dataset.street);s.hit=!s.hit;save();return render()}
+  if(t.dataset.acct)return acctDialog(t.dataset.acct);
+  if(t.dataset.copy){const c=S.customers.find(x=>x.id===t.dataset.copy);const txt=$('#tpl').innerHTML.replace(/&amp;/g,'&').replace('{name}',(c.name||'there').split(/\s|&/)[0]).replace('{link}',S.settings.reviewLink||'[your review link]');navigator.clipboard.writeText(txt);t.textContent='Copied';return}
+  if(t.dataset.asked){S.customers.find(x=>x.id===t.dataset.asked).reviewAsked=today();save();return render()}
+  if(t.id==='addCust')return custDialog();
+  if(t.id==='addPost')return postDialog();
+  if(t.id==='addStreet'){const town=$('#newTown').value.trim(),street=$('#newStreet').value.trim();if(town&&street){S.streets.push({id:uid(),town,street,hit:false});save();render()}return}
+  if(t.id==='exp')return download(`kleer-crm-backup-${today()}.json`,JSON.stringify(S,null,1),'application/json');
+  if(t.id==='expCsv'){const st=stats();const rows=[['name','phone','email','address','town','jobs','spent','last_clean','rebook_due']].concat(st.custs.map(c=>[c.name,c.phone,c.email,c.address,c.town,c.count,c.spent,c.last,c.due]));return download(`kleer-customers-${today()}.csv`,rows.map(r=>r.map(x=>`"${String(x??'').replace(/"/g,'""')}"`).join(',')).join('\n'),'text/csv')}
+  if(t.id==='signout')return signOut();
+});
+document.addEventListener('input',e=>{
+  if(e.target.id==='sheetQ'){sheetQ=e.target.value;const pos=e.target.selectionStart;render();const q=$('#sheetQ');q.focus();q.setSelectionRange(pos,pos)}
+  if(e.target.id==='q'){custQ=e.target.value;const pos=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(pos,pos)}
+  if(e.target.id==='reviewLink'){S.settings.reviewLink=e.target.value.trim();save()}
+  if(e.target.dataset.target){S.settings.targets[e.target.dataset.target]=(+e.target.value||0)/(+e.target.dataset.mult);save()}
+  if(e.target.id==='rebook'){S.settings.rebookMonths=Math.max(1,+e.target.value||12);save()}
+});
+document.addEventListener('change',e=>{
+  if(e.target.classList.contains('cell'))return sheetEdit(e.target);
+  if(e.target.id==='sort'){custSort=e.target.value;render()}
+  if(e.target.id==='imp'&&e.target.files[0]){e.target.files[0].text().then(t=>{const d=JSON.parse(t);if(d.customers&&d.jobs){if(!confirm('Replace every customer, job and street with this backup? Mos will see the change too.'))return;['customers','jobs','streets','posts','accounts'].forEach(k=>S[k]=d[k]||[]);save();render()}else alert('That file is not a Kleer CRM backup.')})}
+});
+document.addEventListener('submit',e=>{
+  if(e.target.id!=='signin')return;e.preventDefault();
+  const msg=$('#signinMsg');msg.textContent='Sending...';
+  api({type:'crm_login',email:$('#email').value.trim()}).then(r=>{msg.textContent=r.ok?'If that email has access, the link is on its way.':(r.error||'Could not send.')}).catch(()=>{msg.textContent='Could not reach the server. Try again.'});
+});
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+(async function boot(){
+  const m=location.hash.match(/^#t=([\w.-]+)/);
+  if(m){token=m[1];localStorage.setItem(TK,token);history.replaceState(null,'',location.pathname+'#home')}
+  if(!token)return render();
+  try{const c=JSON.parse(localStorage.getItem(CK));if(c&&c.customers){S=c;snapshot();}}catch(e){}
+  render();
+  await load();render();
+  if(pending.length)flush();
+  const refresh=()=>{if(document.visibilityState==='visible'&&token&&!pending.length&&!flushing&&!$('#dlg').open&&!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#view input,#view textarea,#view select')))load().then(render)};
+  document.addEventListener('visibilitychange',refresh);setInterval(refresh,120000);
+})();
+})();
