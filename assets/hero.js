@@ -1,9 +1,8 @@
 (function () {
-  // Hype reel cut from free Pexels footage (Pexels license, commercial use OK): window cleaning videos
-  // 29476413, 29830196, 40886152, 40906300, 6196256, 6196265, 6196266; playground video 856731;
-  // window photo 13137129 (glass cut out so the camera pushes through to the playground).
-  var SRC_LARGE = 'assets/media/hero-hype-720.mp4';
-  var SRC_SMALL = 'assets/media/hero-hype-540.mp4';
+  // Hero reel cut from free Pexels footage (Pexels license, commercial use OK):
+  // window cleaning videos 29476413, 29830196 and 40906300 by Valentin Velli, and 6196266.
+  var SRC_LARGE = 'assets/media/hero-reel-720.mp4';
+  var SRC_SMALL = 'assets/media/hero-reel-540.mp4';
 
   var video = document.getElementById('hero-video');
   var toggle = document.getElementById('video-toggle');

@@ -78,7 +78,7 @@
     var note = document.getElementById('opens-note');
     if (first.getTime() - Date.now() < 7 * 86400000) { note.hidden = true; return; }
     note.textContent = '';
-    note.appendChild(document.createTextNode('Online booking opens ' + longFmt.format(first) + '. Need us sooner? Call or text '));
+    note.appendChild(document.createTextNode('Cleanings start ' + longFmt.format(first) + '. Need us sooner? Call or text '));
     var a = document.createElement('a');
     a.className = 'link';
     a.href = 'tel:+15177592607';

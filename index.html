@@ -153,8 +153,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="preload" as="image" href="assets/media/hero-hype-poster.jpg">
-  <link rel="stylesheet" href="assets/styles.css?v=20261202j">
+  <link rel="preload" as="image" href="assets/media/hero-reel-poster.jpg">
+  <link rel="stylesheet" href="assets/styles.css?v=20261208c">
 </head>
 <body>
   <header class="nav" id="nav">
@@ -179,6 +179,7 @@
           </button>
           <div class="nav-menu-list" id="nav-menu-list" hidden>
             <a href="#services">Packages</a>
+            <a href="#book">Book a time</a>
             <a href="#work">Our work</a>
             <a href="#reviews">Reviews</a>
             <a href="#how">How it works</a>
@@ -195,10 +196,10 @@
 
   <main id="top">
     <section class="hero">
-      <video class="hero-video" id="hero-video" muted autoplay loop playsinline preload="auto" poster="assets/media/hero-hype-poster.jpg" aria-hidden="true"></video>
+      <video class="hero-video" id="hero-video" muted autoplay loop playsinline preload="auto" poster="assets/media/hero-reel-poster.jpg" aria-hidden="true"></video>
       <div class="hero-shade" aria-hidden="true"></div>
       <div class="wrap hero-inner">
-        <p class="tag"><span class="dot"></span>Novi to Toledo / booking open</p>
+        <p class="tag"><span class="dot"></span>Booking open / cleanings start May 1</p>
         <h1 class="hero-title">Window cleaning<br>in Michigan</h1>
         <div class="hero-foot">
           <p class="lede">Inside and out. See exactly which times are open, pick one, and you're on our schedule.</p>
@@ -231,7 +232,7 @@
       <article class="pkg pkg-top" id="pkg-full" aria-label="Full package">
         <div class="wrap pkg-inner">
           <div class="pkg-copy">
-            <p class="mono pkg-count">01 / 05<span>Most thorough</span></p>
+            <p class="mono pkg-count"><span>Most thorough</span></p>
             <h3>Full</h3>
             <p class="pkg-lede">Everything, inside and out. We clean the glass and wipe down the frames on both sides of every window, clean out the sills, and take out your screens and clean them.</p>
             <ul class="tier-list">
@@ -254,7 +255,7 @@
       <article class="pkg" id="pkg-standard" aria-label="Standard package">
         <div class="wrap pkg-inner">
           <div class="pkg-copy">
-            <p class="mono pkg-count">02 / 05<span>The whole outside</span></p>
+            <p class="mono pkg-count"><span>The whole outside</span></p>
             <h3>Standard</h3>
             <p class="pkg-lede">The whole outside of the window. We clean the outside glass, wipe down the outside frames, and take out your screens and clean them.</p>
             <ul class="tier-list">
@@ -276,7 +277,7 @@
       <article class="pkg" id="pkg-basic" aria-label="Basic package">
         <div class="wrap pkg-inner">
           <div class="pkg-copy">
-            <p class="mono pkg-count">03 / 05<span>Just the glass</span></p>
+            <p class="mono pkg-count"><span>Just the glass</span></p>
             <h3>Basic</h3>
             <p class="pkg-lede">Just the windows, outside only. Every outside pane of glass on your home, cleaned.</p>
             <ul class="tier-list">
@@ -296,7 +297,7 @@
       <article class="pkg" id="pkg-gutters" aria-label="Gutter cleaning package">
         <div class="wrap pkg-inner">
           <div class="pkg-copy">
-            <p class="mono pkg-count">04 / 05<span>Add-on</span></p>
+            <p class="mono pkg-count"><span>Add-on</span></p>
             <h3>Gutter cleaning</h3>
             <p class="pkg-lede">This can be an add-on service. We clear the leaves and debris out of your gutters. Add it to a window cleaning, or book it on its own.</p>
             <ul class="tier-list">
@@ -316,7 +317,7 @@
       <article class="pkg" id="pkg-siding" aria-label="Siding cleaning package">
         <div class="wrap pkg-inner">
           <div class="pkg-copy">
-            <p class="mono pkg-count">05 / 05<span>Add-on</span></p>
+            <p class="mono pkg-count"><span>Add-on</span></p>
             <h3>Siding cleaning</h3>
             <p class="pkg-lede">This can be an add-on service. We power wash and scrub the siding of your home. Add it to a window cleaning, or book it on its own.</p>
             <ul class="tier-list">
@@ -327,17 +328,73 @@
               <button class="btn btn-ghost" type="button" data-tier="Siding">Book this package</button>
             </div>
           </div>
-            <div class="pkg-media pkg-media-icon" aria-hidden="true">
-              <svg viewBox="0 0 64 64"><path d="M8 58V28L32 10l24 18v30z"/><path d="M8 36h48M8 43h48M8 50h48M14 29.5h36"/><path d="M46 4c0 0-4 5-4 8a4 4 0 0 0 8 0c0-3-4-8-4-8zM56 12c0 0-2.5 3-2.5 5a2.5 2.5 0 0 0 5 0c0-2-2.5-5-2.5-5z"/></svg>
+            <div class="pkg-media pkg-media-photo">
+              <!-- Photo: Pexels 4832530 (Pexels license), a clean house with vinyl siding. -->
+              <img src="assets/media/pkg-siding-house.jpg" alt="A two-story house with clean, bright siding" width="1200" height="800" loading="lazy" decoding="async">
             </div>
         </div>
       </article>
     </section>
 
-    <section id="work" class="section work">
+    <section id="book" class="section book">
       <div class="wrap">
         <header class="sec-head">
           <span class="num">02</span>
+          <h2 class="swipe-in">Pick a time</h2>
+        </header>
+        <p class="sub" id="tz-note">Eastern Time. Crossed out means already booked.</p>
+        <p class="opens-note" id="opens-note" hidden></p>
+        <p class="ref-note" id="ref-note" hidden>A friend sent you here. Book below and they get credit once your cleaning is done.</p>
+
+        <div id="schedule" class="schedule" aria-live="polite">
+          <p class="state">Loading the schedule...</p>
+        </div>
+
+        <form id="booking" class="booking" hidden novalidate>
+          <div class="picked">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+            <span id="picked-label"></span>
+            <button type="button" class="link" id="change-time">Change</button>
+          </div>
+
+          <fieldset class="services">
+            <legend>Package</legend>
+            <label class="pill"><input type="radio" name="service" value="Full" required> Full</label>
+            <label class="pill"><input type="radio" name="service" value="Standard"> Standard</label>
+            <label class="pill"><input type="radio" name="service" value="Basic"> Basic</label>
+            <label class="pill"><input type="radio" name="service" value="Gutters"> Gutter cleaning</label>
+            <label class="pill"><input type="radio" name="service" value="Siding"> Siding cleaning</label>
+            <a class="link pkg-link" href="#services">Compare packages</a>
+          </fieldset>
+
+          <div class="grid">
+            <label>Name<input name="name" autocomplete="name" required maxlength="80"></label>
+            <label>Phone<input name="phone" type="tel" autocomplete="tel" required maxlength="30"></label>
+            <label class="full">Street address<input name="address" autocomplete="address-line1" required maxlength="160"></label>
+            <label>City<input name="city" autocomplete="address-level2" required maxlength="60"></label>
+            <label>ZIP code<input name="zip" autocomplete="postal-code" inputmode="numeric" required maxlength="10" pattern="\d{5}(-\d{4})?"></label>
+            <label class="full"><span>Email <span class="opt">(required, we'll send your confirmation here)</span></span><input name="email" type="email" autocomplete="email" required maxlength="120"></label>
+            <label class="full"><span>Anything we should know? <span class="opt">(optional)</span></span><textarea name="notes" rows="3" maxlength="600" placeholder="Number of windows, gate code, screens, pets"></textarea></label>
+            <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+          </div>
+
+          <p class="error" id="form-error" role="alert" hidden></p>
+          <button class="btn btn-block" type="submit" id="submit">Book this time</button>
+        </form>
+
+        <div id="done" class="done" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg>
+          <h3>You're on the schedule</h3>
+          <p id="done-label"></p>
+          <p class="sub" id="done-email"></p>
+          <p class="sub">We'll reach out at the number you gave us before the visit. Need to change something? Call or text <a class="link" href="tel:+15177592607">517-759-2607</a>.</p>
+        </div>
+      </div>
+    </section>
+    <section id="work" class="section work">
+      <div class="wrap">
+        <header class="sec-head">
+          <span class="num">03</span>
           <h2 class="swipe-in">Our work</h2>
         </header>
         <p class="sub work-sub">Real jobs, real photos. Before on the left, after on the right. Tap any photo to see it bigger.</p>
@@ -491,7 +548,7 @@
     <section id="reviews" class="section reviews">
       <div class="wrap">
         <header class="sec-head">
-          <span class="num">03</span>
+          <span class="num">04</span>
           <h2 class="swipe-in">What customers say</h2>
         </header>
       </div>
@@ -574,7 +631,7 @@
     <section id="how" class="section">
       <div class="wrap">
         <header class="sec-head">
-          <span class="num">04</span>
+          <span class="num">05</span>
           <h2 class="swipe-in">How it works</h2>
         </header>
         <ol class="steps">
@@ -585,61 +642,6 @@
       </div>
     </section>
 
-    <section id="book" class="section book">
-      <div class="wrap">
-        <header class="sec-head">
-          <span class="num">05</span>
-          <h2 class="swipe-in">Pick a time</h2>
-        </header>
-        <p class="sub" id="tz-note">Eastern Time. Crossed out means already booked.</p>
-        <p class="opens-note" id="opens-note" hidden></p>
-        <p class="ref-note" id="ref-note" hidden>A friend sent you here. Book below and they get credit once your cleaning is done.</p>
-
-        <div id="schedule" class="schedule" aria-live="polite">
-          <p class="state">Loading the schedule...</p>
-        </div>
-
-        <form id="booking" class="booking" hidden novalidate>
-          <div class="picked">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
-            <span id="picked-label"></span>
-            <button type="button" class="link" id="change-time">Change</button>
-          </div>
-
-          <fieldset class="services">
-            <legend>Package</legend>
-            <label class="pill"><input type="radio" name="service" value="Full" required> Full</label>
-            <label class="pill"><input type="radio" name="service" value="Standard"> Standard</label>
-            <label class="pill"><input type="radio" name="service" value="Basic"> Basic</label>
-            <label class="pill"><input type="radio" name="service" value="Gutters"> Gutter cleaning</label>
-            <label class="pill"><input type="radio" name="service" value="Siding"> Siding cleaning</label>
-            <a class="link pkg-link" href="#services">Compare packages</a>
-          </fieldset>
-
-          <div class="grid">
-            <label>Name<input name="name" autocomplete="name" required maxlength="80"></label>
-            <label>Phone<input name="phone" type="tel" autocomplete="tel" required maxlength="30"></label>
-            <label class="full">Street address<input name="address" autocomplete="address-line1" required maxlength="160"></label>
-            <label>City<input name="city" autocomplete="address-level2" required maxlength="60"></label>
-            <label>ZIP code<input name="zip" autocomplete="postal-code" inputmode="numeric" required maxlength="10" pattern="\d{5}(-\d{4})?"></label>
-            <label class="full"><span>Email <span class="opt">(required, we'll send your confirmation here)</span></span><input name="email" type="email" autocomplete="email" required maxlength="120"></label>
-            <label class="full"><span>Anything we should know? <span class="opt">(optional)</span></span><textarea name="notes" rows="3" maxlength="600" placeholder="Number of windows, gate code, screens, pets"></textarea></label>
-            <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
-          </div>
-
-          <p class="error" id="form-error" role="alert" hidden></p>
-          <button class="btn btn-block" type="submit" id="submit">Book this time</button>
-        </form>
-
-        <div id="done" class="done" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg>
-          <h3>You're on the schedule</h3>
-          <p id="done-label"></p>
-          <p class="sub" id="done-email"></p>
-          <p class="sub">We'll reach out at the number you gave us before the visit. Need to change something? Call or text <a class="link" href="tel:+15177592607">517-759-2607</a>.</p>
-        </div>
-      </div>
-    </section>
     <section id="faq" class="section faq">
       <div class="wrap">
         <header class="sec-head">
@@ -799,11 +801,11 @@
     </div>
   </footer>
 
-  <script src="assets/nav.js?v=20261202j"></script>
-  <script src="assets/config.js?v=20261202j"></script>
-  <script src="assets/hero.js?v=20261202j"></script>
-  <script src="assets/app.js?v=20261202j"></script>
-  <script src="assets/quote.js?v=20261202j"></script>
-  <script src="assets/work.js?v=20261202j"></script>
+  <script src="assets/nav.js?v=20261208c"></script>
+  <script src="assets/config.js?v=20261208c"></script>
+  <script src="assets/hero.js?v=20261208c"></script>
+  <script src="assets/app.js?v=20261208c"></script>
+  <script src="assets/quote.js?v=20261208c"></script>
+  <script src="assets/work.js?v=20261208c"></script>
 </body>
 </html>
