@@ -40,3 +40,13 @@ dialog::backdrop{background:#000a}dialog form{padding:20px;display:grid;gap:10px
 .cell:hover{border-color:var(--line)}.cell:focus{outline:none;border-color:var(--accent);background:#121315}
 .cell.saved{border-color:var(--good)}
 select.cell{appearance:none;cursor:pointer}
+.board{display:grid;grid-template-columns:repeat(5,minmax(200px,1fr));gap:10px;overflow-x:auto;padding-bottom:8px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(150px,1fr));gap:8px;overflow-x:auto;padding-bottom:8px}
+.col,.day{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;min-height:160px}
+.col.over{border-color:var(--accent)}.day.is-today{border-color:var(--accent)}
+.colhead{display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:2px 4px 8px}
+.jcard{background:#121315;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;cursor:pointer;display:block}
+.jcard:hover{border-color:#4a4d52}.jcard b{display:block}.jcard.dragging{opacity:.4}.jcard.done{opacity:.6}
+.jcard .pill{margin-top:6px;margin-right:4px}
+a.ghostlink{background:transparent;color:var(--text);border:1px solid var(--line);padding:4px 10px;font-size:13px}
+details summary{cursor:pointer;margin:4px 0}

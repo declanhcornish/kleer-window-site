@@ -14,7 +14,7 @@ const streetOf=a=>String(a||'').replace(/^\d+\s+/,'').replace(/\b(Ct|Dr|Ln|Rd|St
 const HORIZON=8;const horizonLabel=()=>new Date(addMonths(today(),HORIZON)+'T12:00').toLocaleString('en-US',{month:'short',year:'numeric'});
 const DEFAULT_SETTINGS={rebookMonths:12,targets:{avgTicket:250,jobsPerDay:3,repeatRate:0.4,phoneCapture:1,reviewRate:0.25,postsPerWeek:3,businessCut:0.1}};
 
-const TABLES=['customers','jobs','streets','posts','accounts'];
+const TABLES=['customers','jobs','streets','posts','accounts','activities'];
 const API=window.KLEER_BOOKING_URL,TK='kleer-crm-token',CK='kleer-crm-cache',PK='kleer-crm-pending';
 let token=localStorage.getItem(TK)||'';
 let S=null,synced={},pending=[],pendingSettings=null,timer=null,flushing=false,loadError='';
@@ -24,7 +24,7 @@ function setStatus(t){const el=document.getElementById('sync');if(el)el.textCont
 function api(body){return fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)}).then(r=>r.json())}
 function snapshot(){synced={settings:JSON.stringify(S.settings)};TABLES.forEach(t=>{synced[t]={};S[t].forEach(r=>synced[t][r.id]=JSON.stringify(r))})}
 function adopt(r){
-  S={customers:r.customers||[],jobs:r.jobs||[],streets:r.streets||[],posts:r.posts||[],accounts:r.accounts||[],
+  S={customers:r.customers||[],jobs:r.jobs||[],streets:r.streets||[],posts:r.posts||[],accounts:r.accounts||[],activities:r.activities||[],
      settings:Object.assign(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),r.settings||{}),user:r.user,sheetUrl:r.sheetUrl};
   S.settings.targets=Object.assign({},DEFAULT_SETTINGS.targets,S.settings.targets||{});
   S.importedFrom=S.settings.importedFrom||'';
@@ -156,6 +156,7 @@ views.home=()=>{
     ${kpi(due.length,'due to rebook by '+horizonLabel())}
   </div>
   <div class="src">Last job logged ${fmtDate(last)||'never'}.</div>
+  ${todayWork()}
   <h2>What you are doing wrong</h2>${flags(ins.filter(f=>f.sev!=='good'))||'<div class="empty">Nothing flagged.</div>'}
   <h2>What is working</h2>${flags(ins.filter(f=>f.sev==='good'))||'<div class="empty">Not enough data yet.</div>'}
   <div class="grid2">
@@ -289,14 +290,14 @@ views.settings=()=>{
 let sheetMode='customers',sheetQ='';
 const SHEET_COLS={
   customers:[['name','Name',150],['address','Address',190],['town','Town',110],['phone','Phone',130],['email','Email',190],['type','Type',100,['residential','commercial']],['source','Found us via',120],['notes','Notes',220]],
-  jobs:[['date','Date',130,'date'],['cid','Customer',230,'cust'],['status','Status',105,['quote','scheduled','done','lost']],['amount','Amount',85,'num'],['pkg','Package',110,['','Full','Standard','Basic','Gutters','Siding','Commercial']],['business','Business',85,'num'],['declan','Declan',80,'num'],['ryan','Ryan',80,'num'],['other','Helpers',80,'num'],['notes','Notes',200]]
+  jobs:[['date','Date',130,'date'],['time','Time',95,'time'],['cid','Customer',230,'cust'],['status','Status',105,['request','quote','scheduled','done','lost']],['crew','Crew',110],['amount','Amount',85,'num'],['pkg','Package',110,['','Full','Standard','Basic','Gutters','Siding','Commercial']],['business','Business',85,'num'],['declan','Declan',80,'num'],['ryan','Ryan',80,'num'],['other','Helpers',80,'num'],['notes','Notes',200]]
 };
 const custLabel=c=>c?[c.name,[c.address,c.town].filter(Boolean).join(', ')].filter(Boolean).join(' | '):'';
 function cell(tbl,r,[k,,w,kind]){
   const v=r[k]??'';const a=`data-tbl="${tbl}" data-id="${r.id}" data-k="${k}" style="width:${w}px"`;
   if(Array.isArray(kind))return `<select class="cell" ${a}>${kind.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`;
   if(kind==='cust')return `<input class="cell" list="custList" ${a} value="${esc(custLabel(S.customers.find(c=>c.id===v)))}">`;
-  return `<input class="cell" ${a} type="${kind==='date'?'date':kind==='num'?'number':'text'}" value="${esc(v)}">`;
+  return `<input class="cell" ${a} type="${kind==='date'?'date':kind==='time'?'time':kind==='num'?'number':'text'}" value="${esc(v)}">`;
 }
 views.sheet=()=>{
   const st=stats(),q=sheetQ.toLowerCase(),cols=SHEET_COLS[sheetMode];
@@ -325,6 +326,7 @@ function sheetEdit(el){
     v=c?c.id:'';
   }
   if(['amount','business','declan','ryan','other'].includes(k))v=+v||0;
+  if(k==='status'&&tbl==='jobs'){applyStatus(rec,v);save();return render()}
   rec[k]=v;save();
   el.classList.add('saved');setTimeout(()=>el.classList.remove('saved'),900);
 }
@@ -360,22 +362,176 @@ function custDialog(id){
   <div class="grid2"><label>Type<select name="type"><option ${c.type==='residential'?'selected':''}>residential</option><option ${c.type==='commercial'?'selected':''}>commercial</option></select></label>${field('source','How they found you',c.source)}</div>
   <label>Notes<textarea name="notes" rows="2">${esc(c.notes)}</textarea></label>
   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="reviewLeft" ${c.reviewLeft?'checked':''}> Left a Google review</label>
-  ${c._new?'':`<h2 style="margin:8px 0 0">Jobs <button type="button" class="sm" id="addJob">Log job</button></h2>${js.length?js.map(j=>`<div class="row score" style="margin:0"><span style="width:100px">${fmtDate(j.date)}</span><span class="pill">${j.status}</span><b>${money(j.amount)}</b><span>${esc(j.ref||'')} ${esc(j.pkg||'')}</span><button type="button" class="sm ghost" data-editjob="${j.id}">Edit</button></div>`).join(''):'<div class="empty">No jobs yet.</div>'}`}`,
+  ${c._new?'':`<h2 style="margin:8px 0 0">Jobs <button type="button" class="sm" id="addJob">Log job</button></h2>${js.length?js.map(j=>`<div class="row score" style="margin:0"><span style="width:100px">${fmtDate(j.date)}</span><span class="pill">${j.status}</span><b>${money(j.amount)}</b><span>${esc(j.ref||'')} ${esc(j.pkg||'')}</span><button type="button" class="sm ghost" data-editjob="${j.id}">Edit</button></div>`).join(''):'<div class="empty">No jobs yet.</div>'}
+  <h2 style="margin:8px 0 0">Timeline</h2><div class="row" style="margin:0"><select id="actKind"><option value="note">Note</option><option value="call">Call</option><option value="text">Text</option><option value="task">Follow-up</option></select><input id="actText" placeholder="What happened or what to do" style="flex:1"><input id="actDue" type="date" title="Due date for a follow-up"><button type="button" class="sm" id="actAdd">Add</button></div><div id="timeline"></div>`}`,
   v=>{Object.assign(c,{name:v.name.trim(),phone:v.phone.trim(),email:v.email.trim(),address:v.address.trim(),town:v.town.trim(),type:v.type,source:v.source,notes:v.notes,reviewLeft:!!v.reviewLeft});if(c._new){delete c._new;S.customers.push(c)}});
+  if(!c._new)mountTimeline(c);
   const aj=$('#addJob');if(aj)aj.onclick=()=>{$('#dlg').close('cancel');jobDialog(c.id)};
   document.querySelectorAll('[data-editjob]').forEach(b=>b.onclick=()=>{$('#dlg').close('cancel');jobDialog(c.id,b.dataset.editjob)});
 }
-function jobDialog(cid,jid){
-  const j=S.jobs.find(x=>x.id===jid)||{id:uid(),cid,date:today(),status:'done',amount:'',business:'',declan:'',ryan:'',other:'',pkg:'',photos:false,posted:false,notes:'',_new:true};
-  openDlg(`<h1 style="font-size:20px">${j._new?'Log a job':'Edit job'}</h1>
-  <div class="grid2">${field('date','Date',j.date,'date')}<label>Status<select name="status">${['quote','scheduled','done','lost'].map(s=>`<option ${j.status===s?'selected':''}>${s}</option>`).join('')}</select></label></div>
-  <div class="grid2">${field('amount','Amount ($)',j.amount,'number')}<label>Package<select name="pkg">${['','Full','Standard','Basic','Commercial'].map(s=>`<option ${j.pkg===s?'selected':''}>${s}</option>`).join('')}</select></label></div>
-  <div class="grid2">${field('business','Business cut',j.business,'number')}${field('declan','Declan',j.declan,'number')}${field('ryan','Ryan',j.ryan,'number')}${field('other','Helpers',j.other,'number')}</div>
+/* ---------- jobs: quotes, invoices, recurring rounds, follow-ups ---------- */
+const STAGES=[['request','Requests'],['quote','Quote sent'],['scheduled','Scheduled'],['done','Done'],['lost','Lost']];
+const ADDONS=['Full package','Standard package','Basic package','Screens','Tracks','Sills','Gutters','Siding','Hard water stains'];
+const addDays=(d,n)=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)};
+const itemsOf=j=>{try{const a=JSON.parse(j.items||'[]');return Array.isArray(a)?a:[]}catch(e){return []}};
+const itemsTotal=items=>items.reduce((s,i)=>s+(+i.qty||0)*(+i.price||0),0);
+const custOf=j=>S.customers.find(c=>c.id===j.cid)||{};
+const firstName=c=>(c.name||'there').split(/\s|&/)[0];
+function task(cid,jid,text,due){S.activities.push({id:uid(),cid,jid,date:today(),kind:'task',text,due,done:false})}
+function logAct(cid,jid,text){S.activities.push({id:uid(),cid,jid,date:today(),kind:'note',text,due:'',done:false})}
+
+// Everything that should happen automatically when a job moves stage.
+function applyStatus(j,next){
+  const prev=j.status;if(prev===next)return;
+  j.status=next;
+  const c=custOf(j);
+  logAct(j.cid,j.id,`Job ${fmtDate(j.date)} moved from ${prev||'new'} to ${next}`);
+  if(next==='quote'){
+    task(j.cid,j.id,`Follow up on the ${money(j.amount)} quote`,addDays(today(),2));
+    task(j.cid,j.id,`Second follow-up on the ${money(j.amount)} quote, then mark it won or lost`,addDays(today(),5));
+  }
+  if(next!=='quote')S.activities.filter(a=>a.jid===j.id&&a.kind==='task'&&!a.done&&/quote/.test(a.text)).forEach(a=>a.done=true);
+  if(next==='done'){
+    if(!c.reviewLeft)task(j.cid,j.id,`Ask ${c.name||'them'} for a Google review`,addDays(today(),1));
+    if(+j.repeat>0&&!j.spawned){
+      const n={...j,id:uid(),ref:'',src:'',status:'scheduled',date:addMonths(j.date,+j.repeat),invoice:'',invoiceDate:'',paidDate:'',photos:false,posted:false,spawned:false,notes:''};
+      S.jobs.push(n);j.spawned=true;
+      logAct(j.cid,n.id,`Next visit booked automatically for ${fmtDate(n.date)} (every ${j.repeat} months)`);
+    }
+  }
+}
+
+function jobDialog(cid,jid,preset){
+  const base={id:uid(),cid:cid||'',ref:'',src:'',date:today(),time:'',crew:'',status:'scheduled',amount:0,business:0,declan:0,ryan:0,other:0,pkg:'',photos:false,posted:false,notes:'',items:'[]',invoice:'',invoiceDate:'',paidDate:'',repeat:'',spawned:false,_new:true};
+  const j=S.jobs.find(x=>x.id===jid)||Object.assign(base,preset||{});
+  const c=custOf(j);
+  let items=itemsOf(j);
+  openDlg(`<h1 style="font-size:20px">${j._new?'New job':'Job'}${c.name||c.address?': '+esc(c.name||c.address):''}</h1>
+  ${j.cid?'':`<label>Customer (pick one, or type a new name or address)<input name="cust" list="dlgCust" required></label><datalist id="dlgCust">${S.customers.map(x=>`<option value="${esc(custLabel(x))}">`).join('')}</datalist>`}
+  <div class="grid2">${field('date','Date',j.date,'date')}${field('time','Start time',j.time,'time')}</div>
+  <div class="grid2"><label>Stage<select name="status">${STAGES.map(([k,l])=>`<option value="${k}" ${j.status===k?'selected':''}>${l}</option>`).join('')}</select></label>${field('crew','Crew',j.crew)}</div>
+  <div class="grid2"><label>Repeats<select name="repeat">${[['','One time'],['3','Every 3 months'],['4','Every 4 months'],['6','Every 6 months (spring and fall)'],['12','Every year']].map(([v,l])=>`<option value="${v}" ${String(j.repeat||'')===v?'selected':''}>${l}</option>`).join('')}</select></label>
+  <label>Invoice<select name="invoice">${[['','Not invoiced'],['sent','Invoice sent, unpaid'],['paid','Paid']].map(([v,l])=>`<option value="${v}" ${(j.invoice||'')===v?'selected':''}>${l}</option>`).join('')}</select></label></div>
+  <h2 style="margin:6px 0 0">Line items</h2>
+  <div class="row" style="margin:0;gap:4px">${ADDONS.map(a=>`<button type="button" class="sm ghost" data-addon="${esc(a)}">+ ${esc(a)}</button>`).join('')}</div>
+  <div id="items"></div><button type="button" class="sm ghost" id="addItem">+ Blank line</button>
+  <div class="grid2">${field('amount','Total ($)',j.amount,'number')}<label>Package<select name="pkg">${['','Full','Standard','Basic','Gutters','Siding','Commercial'].map(x=>`<option ${j.pkg===x?'selected':''}>${x}</option>`).join('')}</select></label></div>
+  <details><summary class="score">Crew pay split</summary><div class="grid2">${field('business','Business cut',j.business,'number')}${field('declan','Declan',j.declan,'number')}${field('ryan','Ryan',j.ryan,'number')}${field('other','Helpers',j.other,'number')}</div></details>
   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="photos" ${j.photos?'checked':''}> Took before and after photos</label>
   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="posted" ${j.posted?'checked':''}> Posted them</label>
-  <label>Notes<textarea name="notes" rows="2">${esc(j.notes)}</textarea></label>`,
-  v=>{Object.assign(j,{date:v.date,status:v.status,amount:+v.amount||0,pkg:v.pkg,business:+v.business||0,declan:+v.declan||0,ryan:+v.ryan||0,other:+v.other||0,photos:!!v.photos,posted:!!v.posted,notes:v.notes});if(j._new){delete j._new;S.jobs.push(j)}});
+  <label>Notes<textarea name="notes" rows="2">${esc(j.notes)}</textarea></label>
+  <div class="row" style="margin:0"><button type="button" class="sm ghost" id="printQuote">Print quote</button><button type="button" class="sm ghost" id="printInv">Print invoice</button>${j._new?'':'<button type="button" class="sm ghost" id="delJob" style="margin-left:auto">Delete job</button>'}</div>`,
+  v=>{
+    if(!j.cid){
+      let cu=S.customers.find(x=>custLabel(x)===v.cust.trim());
+      if(!cu){cu={id:uid(),name:v.cust.trim(),phone:'',email:'',address:'',town:'',type:'residential',source:'',notes:'',reviewAsked:'',reviewLeft:false,created:today()};S.customers.push(cu)}
+      j.cid=cu.id;
+    }
+    const wasNew=j._new;delete j._new;
+    const prev=wasNew?'':j.status;
+    Object.assign(j,{date:v.date,time:v.time,crew:v.crew.trim(),repeat:v.repeat,pkg:v.pkg,amount:+v.amount||0,business:+v.business||0,declan:+v.declan||0,ryan:+v.ryan||0,other:+v.other||0,photos:!!v.photos,posted:!!v.posted,notes:v.notes,items:JSON.stringify(items.filter(i=>i.desc||+i.price))});
+    if(v.invoice!==(j.invoice||'')){j.invoice=v.invoice;if(v.invoice==='sent'&&!j.invoiceDate)j.invoiceDate=today();if(v.invoice==='paid')j.paidDate=today()}
+    if(wasNew){S.jobs.push(j);j.status=''}
+    j.status=prev;applyStatus(j,v.status);
+  });
+  const f=$('#dlgForm');
+  const drawItems=()=>{
+    $('#items').innerHTML=items.length?`<table style="margin:4px 0"><tr><th>Item</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Line</th><th></th></tr>${items.map((i,n)=>`<tr><td><input data-i="${n}" data-f="desc" value="${esc(i.desc)}" style="width:100%"></td><td><input data-i="${n}" data-f="qty" type="number" value="${esc(i.qty)}" style="width:60px"></td><td><input data-i="${n}" data-f="price" type="number" value="${esc(i.price)}" style="width:80px"></td><td class="n">${money((+i.qty||0)*(+i.price||0))}</td><td><button type="button" class="sm ghost" data-rm="${n}">Remove</button></td></tr>`).join('')}</table>`:'<p class="score">No line items. Add some to build a quote, or just enter a total.</p>';
+    if(items.length)f.amount.value=itemsTotal(items);
+  };
+  drawItems();
+  f.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.addon){items.push({desc:b.dataset.addon,qty:1,price:''});drawItems();const ins=f.querySelectorAll('[data-f=price]');ins[ins.length-1].focus()}
+    if(b.id==='addItem'){items.push({desc:'',qty:1,price:''});drawItems()}
+    if(b.dataset.rm!==undefined){items.splice(+b.dataset.rm,1);drawItems()}
+    if(b.id==='printQuote'||b.id==='printInv')printDoc(b.id==='printQuote'?'Quote':'Invoice',{...j,date:f.date.value,amount:+f.amount.value||0},items,f.cust?f.cust.value:'');
+    if(b.id==='delJob'&&confirm('Delete this job? This cannot be undone.')){S.jobs=S.jobs.filter(x=>x.id!==j.id);$('#dlg').close('cancel');save();render()}
+  });
+  f.addEventListener('change',e=>{const el=e.target;if(el.dataset.i===undefined)return;items[+el.dataset.i][el.dataset.f]=el.dataset.f==='desc'?el.value:+el.value;drawItems()});
 }
+
+function printDoc(kind,j,items,custText){
+  const c=custOf(j),lines=items.filter(i=>i.desc||+i.price);
+  const rows=lines.length?lines:[{desc:j.pkg?j.pkg+' window cleaning':'Window cleaning',qty:1,price:j.amount}];
+  const total=lines.length?itemsTotal(lines):+j.amount||0;
+  const num=(kind==='Quote'?'Q-':'INV-')+(j.ref?j.ref.replace(/[^\d]/g,''):j.id.slice(0,6).toUpperCase());
+  const w=window.open('','_blank');
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Kleer Window ${kind} ${num}</title><style>
+  body{font-family:-apple-system,Helvetica,Arial,sans-serif;color:#111;max-width:720px;margin:40px auto;padding:0 24px}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:16px}
+  .logo{display:inline-grid;place-items:center;width:40px;height:40px;border:3px solid #111;font-weight:800;font-size:22px;margin-right:10px;vertical-align:middle}
+  h1{margin:0;font-size:28px;letter-spacing:.04em}table{width:100%;border-collapse:collapse;margin-top:24px}th,td{padding:10px 6px;border-bottom:1px solid #ddd;text-align:left}
+  .n{text-align:right}.tot td{font-weight:700;font-size:18px;border-bottom:0}.muted{color:#666;font-size:13px}button{margin-top:24px;padding:10px 18px;font-size:15px}@media print{button{display:none}}
+  </style></head><body>
+  <div class="top"><div><span class="logo">K</span><b style="font-size:20px">Kleer Window</b><div class="muted" style="margin-top:8px">kleerwindow.com<br>517-759-2607<br>kleer1window@gmail.com</div></div>
+  <div style="text-align:right"><h1>${kind.toUpperCase()}</h1><div class="muted">${num}<br>${fmtDate(kind==='Invoice'?(j.invoiceDate||today()):today())}</div></div></div>
+  <p style="margin-top:24px"><b>${esc(c.name||custText||'')}</b><br>${esc(c.address||'')}${c.town?', '+esc(c.town):''}${c.phone?'<br>'+esc(c.phone):''}${c.email?'<br>'+esc(c.email):''}</p>
+  <p class="muted">${kind==='Quote'?'Proposed service date':'Service date'}: ${fmtDate(j.date)}</p>
+  <table><tr><th>Description</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr>
+  ${rows.map(i=>`<tr><td>${esc(i.desc)}</td><td class="n">${esc(i.qty)}</td><td class="n">${money(i.price)}</td><td class="n">${money((+i.qty||0)*(+i.price||0))}</td></tr>`).join('')}
+  <tr class="tot"><td colspan="3" class="n">Total</td><td class="n">${money(total)}</td></tr></table>
+  <p style="margin-top:32px">${kind==='Quote'?'To accept, reply to this message or book online at kleerwindow.com.':'Thank you for choosing Kleer Window.'}</p>
+  <p class="muted">We're insured, and we never lean anything against your house.</p>
+  <button onclick="print()">Print or save as PDF</button></body></html>`);
+  w.document.close();
+}
+
+/* ---------- Today: follow-ups, unpaid invoices, pipeline ---------- */
+function todayWork(){
+  const tasks=S.activities.filter(a=>a.kind==='task'&&!a.done&&a.due&&a.due<=addDays(today(),1)).sort((a,b)=>a.due.localeCompare(b.due));
+  const unpaid=S.jobs.filter(j=>j.invoice==='sent');
+  const toInvoice=S.jobs.filter(j=>j.status==='done'&&!j.invoice&&!j.src);
+  const open=S.jobs.filter(j=>['request','quote'].includes(j.status));
+  return `<div class="kpis" style="margin-top:12px">${kpi(tasks.length,'follow-ups due')}${kpi(money(unpaid.reduce((s,j)=>s+(+j.amount||0),0)),'unpaid invoices')}${kpi(money(open.reduce((s,j)=>s+(+j.amount||0),0)),'open requests and quotes')}${kpi(toInvoice.length,'done, not invoiced')}</div>
+  <div class="grid2"><div><h2>Follow-ups due</h2>${tasks.length?`<div class="card">${tasks.map(a=>{const c=S.customers.find(x=>x.id===a.cid)||{};return `<div class="row" style="margin:6px 0"><button class="sm ghost" data-taskdone="${a.id}">Done</button><div style="flex:1"><b>${esc(a.text)}</b><div class="score">${esc(c.name||c.address||'')}${c.phone?' / <a style="color:var(--accent)" href="tel:'+esc(c.phone.replace(/[^\d]/g,''))+'">'+esc(c.phone)+'</a>':''} / due ${fmtDate(a.due)}</div></div><button class="sm ghost" data-cust="${c.id}">Open</button></div>`}).join('')}</div>`:'<div class="empty">Nothing due. Follow-ups appear here on their own when you send a quote or finish a job.</div>'}</div>
+  <div><h2>Unpaid invoices</h2>${unpaid.length?`<div class="card">${unpaid.map(j=>{const c=custOf(j);return `<div class="row" style="margin:6px 0"><div style="flex:1"><b>${esc(c.name||c.address)}</b> <span class="score">${money(j.amount)}, sent ${fmtDate(j.invoiceDate)} (${days(j.invoiceDate||today(),today())} days)</span></div><button class="sm ghost" data-remind="${j.id}">Copy reminder</button><button class="sm ghost" data-job="${j.id}">Open</button></div>`}).join('')}</div>`:'<div class="empty">No unpaid invoices.</div>'}</div></div>`;
+}
+
+/* ---------- Pipeline board ---------- */
+views.pipeline=()=>{
+  const recent=(j,d)=>days(j.date,today())<=d;
+  return `<h1>Pipeline</h1><p class="sub">Every job from first call to done. Drag a card to move it. Quotes get follow-up reminders on their own, and finished jobs on a repeat book their next visit automatically.</p>
+  <div class="row"><button id="newReq">New request</button></div>
+  <div class="board">${STAGES.map(([k,l])=>{
+    const js=S.jobs.filter(j=>j.status===k&&(k==='done'?recent(j,30):k==='lost'?recent(j,90):true)).sort((a,b)=>a.date.localeCompare(b.date));
+    return `<div class="col" data-stage="${k}"><div class="colhead"><b>${l}</b><span class="score">${js.length} / ${money(js.reduce((s,j)=>s+(+j.amount||0),0))}</span></div>
+    ${js.map(j=>{const c=custOf(j);return `<div class="jcard" draggable="true" data-job="${j.id}"><b>${esc(c.name||c.address||'No name')}</b><div class="score">${[c.town,j.time].filter(Boolean).map(esc).join(' / ')}</div><div class="row" style="margin:6px 0 0;justify-content:space-between"><span>${money(j.amount)}</span><span class="score">${fmtDate(j.date)}</span></div>${+j.repeat?`<span class="pill good">every ${j.repeat} mo</span>`:''}${j.invoice==='sent'?'<span class="pill warn">unpaid</span>':''}</div>`}).join('')||'<div class="score" style="padding:8px">Empty</div>'}</div>`}).join('')}</div>
+  <p class="src">Done shows the last 30 days and Lost the last 90.</p>`;
+};
+
+/* ---------- Schedule ---------- */
+let weekOff=0;
+views.schedule=()=>{
+  const now=new Date(today()+'T12:00');const mon=new Date(now);mon.setDate(now.getDate()-((now.getDay()+6)%7)+weekOff*7);
+  const dates=[...Array(7)].map((_,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);return d.toISOString().slice(0,10)});
+  const crews=[...new Set(S.jobs.map(j=>j.crew).filter(Boolean))];
+  return `<h1>Schedule</h1><p class="sub">Week of ${fmtDate(dates[0])}. Tap Route to open that day's stops in Google Maps, in time order.</p>
+  <div class="row"><button class="sm ghost" data-week="-1">Previous week</button><button class="sm ghost" data-week="0">This week</button><button class="sm ghost" data-week="1">Next week</button>${crews.length?`<span class="score">Crews: ${crews.map(esc).join(', ')}</span>`:''}</div>
+  <div class="week">${dates.map(d=>{
+    const js=S.jobs.filter(j=>j.date===d&&['scheduled','done'].includes(j.status)).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
+    const stops=js.map(j=>{const c=custOf(j);return [c.address,c.town,'MI'].filter(Boolean).join(', ')}).filter(a=>/\d/.test(a));
+    const route=stops.length?'https://www.google.com/maps/dir/'+stops.map(encodeURIComponent).join('/'):'';
+    return `<div class="day ${d===today()?'is-today':''}"><div class="colhead"><b>${new Date(d+'T12:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}</b><span class="score">${money(js.reduce((s,j)=>s+(+j.amount||0),0))}</span></div>
+    ${js.map(j=>{const c=custOf(j);return `<div class="jcard ${j.status==='done'?'done':''}" data-job="${j.id}"><span class="score">${esc(j.time||'no time')}${j.crew?' / '+esc(j.crew):''}</span><b>${esc(c.name||c.address||'No name')}</b><div class="score">${esc(c.address||'')}${c.town?', '+esc(c.town):''}</div><div>${money(j.amount)}</div></div>`}).join('')}
+    <div class="row" style="margin:6px 0 0">${route?`<a class="sm btn ghostlink" href="${route}" target="_blank" rel="noopener">Route</a>`:''}<button class="sm ghost" data-newon="${d}">+ Job</button></div></div>`}).join('')}</div>`;
+};
+
+/* ---------- Customer timeline ---------- */
+function mountTimeline(c){
+  const draw=()=>{
+    const list=S.activities.filter(a=>a.cid===c.id).sort((a,b)=>(b.date+b.id).localeCompare(a.date+a.id));
+    $('#timeline').innerHTML=list.length?list.map(a=>`<div class="row score" style="margin:4px 0"><span style="width:90px">${fmtDate(a.date)}</span><span class="pill ${a.kind==='task'?(a.done?'good':'warn'):''}">${a.kind==='task'?(a.done?'done':'due '+fmtDate(a.due)):a.kind}</span><span style="flex:1;color:var(--text)">${esc(a.text)}</span></div>`).join(''):'<p class="score">Nothing logged yet.</p>';
+  };
+  draw();
+  $('#actAdd').onclick=()=>{
+    const text=$('#actText').value.trim();if(!text)return;
+    const kind=$('#actKind').value;
+    S.activities.push({id:uid(),cid:c.id,jid:'',date:today(),kind,text,due:kind==='task'?($('#actDue').value||addDays(today(),1)):'',done:false});
+    $('#actText').value='';save();draw();
+  };
+}
+
 function acctDialog(id){
   const a=S.accounts.find(x=>x.id===id);
   openDlg(`<h1 style="font-size:20px">${esc(a.platform)}</h1>${field('handle','Handle',a.handle)}<div class="grid2">${field('followers','Followers',a.followers,'number')}${field('reviews','Reviews',a.reviews,'number')}${field('rating','Rating',a.rating,'number')}${field('lastPost','Last post',a.lastPost,'date')}</div><label>Note<textarea name="note" rows="2">${esc(a.note)}</textarea></label>`,
@@ -400,11 +556,17 @@ function render(){
 }
 window.addEventListener('hashchange',render);
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-sheet],[data-delrow],#addRow,#doPaste,[data-cust],[data-filter],[data-street],[data-acct],[data-copy],[data-asked],#addCust,#addStreet,#addPost,#exp,#expCsv,#signout');
+  const t=e.target.closest('[data-job],[data-taskdone],[data-remind],[data-week],#newReq,[data-newon],[data-sheet],[data-delrow],#addRow,#doPaste,[data-cust],[data-filter],[data-street],[data-acct],[data-copy],[data-asked],#addCust,#addStreet,#addPost,#exp,#expCsv,#signout');
   if(!t||t.closest('dialog'))return;
+  if(t.dataset.job)return jobDialog(null,t.dataset.job);
+  if(t.dataset.taskdone){const a=S.activities.find(x=>x.id===t.dataset.taskdone);if(a){a.done=true;save();render()}return}
+  if(t.dataset.remind){const j=S.jobs.find(x=>x.id===t.dataset.remind),c=S.customers.find(x=>x.id===j.cid)||{};navigator.clipboard.writeText(`Hi ${(c.name||'there').split(/\s|&/)[0]}, a friendly reminder from Kleer Window: the invoice for your ${fmtDate(j.date)} cleaning is ${money(j.amount)}. Thank you for choosing us!`);t.textContent='Copied';return}
+  if(t.dataset.week){weekOff=t.dataset.week==='0'?0:weekOff+(+t.dataset.week);return render()}
+  if(t.id==='newReq')return jobDialog(null,null,{status:'request'});
+  if(t.dataset.newon)return jobDialog(null,null,{status:'scheduled',date:t.dataset.newon});
   if(t.dataset.sheet){sheetMode=t.dataset.sheet;return render()}
   if(t.dataset.delrow){const id=t.dataset.delrow;
-    if(sheetMode==='customers'){const n=S.jobs.filter(j=>j.cid===id).length;const c=S.customers.find(x=>x.id===id);if(!confirm(`Delete ${c.name||c.address||'this customer'}${n?` and their ${n} job${n>1?'s':''}`:''}? This cannot be undone.`))return;S.customers=S.customers.filter(x=>x.id!==id);S.jobs=S.jobs.filter(j=>j.cid!==id)}
+    if(sheetMode==='customers'){const n=S.jobs.filter(j=>j.cid===id).length;const c=S.customers.find(x=>x.id===id);if(!confirm(`Delete ${c.name||c.address||'this customer'}${n?` and their ${n} job${n>1?'s':''}`:''}? This cannot be undone.`))return;S.customers=S.customers.filter(x=>x.id!==id);S.jobs=S.jobs.filter(j=>j.cid!==id);S.activities=S.activities.filter(a=>a.cid!==id)}
     else{if(!confirm('Delete this job? This cannot be undone.'))return;S.jobs=S.jobs.filter(x=>x.id!==id)}
     save();return render()}
   if(t.id==='addRow'){sheetQ='';
@@ -442,12 +604,16 @@ document.addEventListener('submit',e=>{
   const msg=$('#signinMsg');msg.textContent='Sending...';
   api({type:'crm_login',email:$('#email').value.trim()}).then(r=>{msg.textContent=r.ok?'If that email has access, the link is on its way.':(r.error||'Could not send.')}).catch(()=>{msg.textContent='Could not reach the server. Try again.'});
 });
+document.addEventListener('dragstart',e=>{const c=e.target.closest&&e.target.closest('.jcard[draggable]');if(c){e.dataTransfer.setData('text/plain',c.dataset.job);c.classList.add('dragging')}});
+document.addEventListener('dragover',e=>{const col=e.target.closest&&e.target.closest('.col');if(col){e.preventDefault();col.classList.add('over')}});
+document.addEventListener('dragleave',e=>{const col=e.target.closest&&e.target.closest('.col');if(col)col.classList.remove('over')});
+document.addEventListener('drop',e=>{const col=e.target.closest&&e.target.closest('.col');if(!col)return;e.preventDefault();const j=S.jobs.find(x=>x.id===e.dataTransfer.getData('text/plain'));if(j&&j.status!==col.dataset.stage){applyStatus(j,col.dataset.stage);save()}render()});
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 (async function boot(){
   const m=location.hash.match(/^#t=([\w.-]+)/);
   if(m){token=m[1];localStorage.setItem(TK,token);history.replaceState(null,'',location.pathname+'#home')}
   if(!token)return render();
-  try{const c=JSON.parse(localStorage.getItem(CK));if(c&&c.customers){S=c;snapshot();}}catch(e){}
+  try{const c=JSON.parse(localStorage.getItem(CK));if(c&&c.customers){S=c;S.activities=S.activities||[];snapshot();}}catch(e){}
   render();
   await load();render();
   if(pending.length)flush();
