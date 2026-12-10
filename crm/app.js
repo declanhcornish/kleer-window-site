@@ -622,6 +622,7 @@ function curBlast(create){let b=BL().find(x=>x.status!=='sent');if(!b&&create){b
 const normPhone=p=>{let d=String(p||'').replace(/\D/g,'');if(d.length===11&&d[0]==='1')d=d.slice(1);return d.length===10?'+1'+d:''};
 const fmtPhone=p=>p.replace(/^\+1(\d{3})(\d{3})(\d{4})$/,'($1) $2-$3');
 function blastAudience(b){
+  if(b.audience==='me')return [{cid:'',name:'Declan Cornish',phone:'+15177592607',town:'Test send'}];
   const st=stats();let list;
   if(b.audience==='past')list=st.custs.filter(c=>c.count>0);
   else if(b.audience==='due')list=st.custs.filter(c=>c.count>0&&c.due&&c.due<=addMonths(today(),HORIZON)&&!c.upcoming);
@@ -649,9 +650,9 @@ views.blast=()=>{
   return `<h1>Text Blast</h1><p class="sub">Describe the text you want. Claude writes it, you check it here, then one button sends it to Claude to text every customer from your Messages app.</p>
   ${banner}
   <div class="card"><h2 style="margin-top:0">1. Who gets it</h2>
-    <div class="row"><select id="blAud" ${lock}>${[['past','Past customers (had a job)'],['all','Every customer with a phone'],['due','Due to rebook'],['town','One town']].map(([v,l])=>`<option value="${v}" ${b.audience===v?'selected':''}>${l}</option>`).join('')}</select>
+    <div class="row"><select id="blAud" ${lock}>${[['me','Declan Cornish (test to my phone)'],['past','Past customers (had a job)'],['all','Every customer with a phone'],['due','Due to rebook'],['town','One town']].map(([v,l])=>`<option value="${v}" ${b.audience===v?'selected':''}>${l}</option>`).join('')}</select>
     ${b.audience==='town'?`<select id="blTown" ${lock}><option value="">Pick a town</option>${towns.map(t=>`<option ${b.town===t?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}</div>
-    <p class="score"><b style="color:var(--text)">${go.length} customers</b> get it. Customers with no phone, repeat numbers and anyone who opted out are left out.</p>
+    <p class="score">${b.audience==='me'?`<b style="color:var(--text)">Only you</b> get it, at (517) 759-2607. Use this to see exactly what customers will get.`:`<b style="color:var(--text)">${go.length} customer${go.length===1?'':'s'}</b> get it. Customers with no phone, repeat numbers and anyone who opted out are left out.`}</p>
     <details><summary class="score">See or change the list</summary><div class="tbl" style="max-height:340px;overflow:auto;margin-top:8px"><table><tr><th>Send</th><th>Name</th><th>Phone</th><th>Town</th></tr>
     ${rec.map(r=>`<tr><td><input type="checkbox" data-blx="${r.phone}" ${ex.has(r.phone)?'':'checked'} ${lock}></td><td>${esc(r.name||'No name')}</td><td>${fmtPhone(r.phone)}</td><td>${esc(r.town)}</td></tr>`).join('')}</table></div></details>
   </div>
@@ -665,7 +666,7 @@ views.blast=()=>{
     <div id="blPrev">${blastPreview(b,go)}</div>
   </div>
   ${b.status==='ready'?'':`<div class="row"><button id="blSend" ${!String(b.message||'').trim()||!go.length?'disabled':''}>Send to Claude</button><span class="score">Nothing goes out until you tell Claude to send it.</span></div>`}
-  <h2>Sent before</h2>${sent.length?`<div class="tbl"><table><tr><th>Sent</th><th class="n">Texts</th><th>Message</th></tr>${sent.map(x=>`<tr><td>${fmtDate(x.sentAt)}</td><td class="n">${x.sentCount||0}</td><td class="score">${esc(String(x.message).slice(0,140))}</td></tr>`).join('')}</table></div>`:'<div class="empty">No text blasts sent yet.</div>'}`;
+  <h2>Sent before</h2>${sent.length?`<div class="tbl"><table><tr><th>Sent</th><th class="n">Texts</th><th>Message</th></tr>${sent.map(x=>`<tr><td>${fmtDate(x.sentAt)}</td><td class="n">${x.sentCount||0}${x.audience==='me'?' (test)':''}</td><td class="score">${esc(String(x.message).slice(0,140))}</td></tr>`).join('')}</table></div>`:'<div class="empty">No text blasts sent yet.</div>'}`;
 };
 /* ---------- home page: big section buttons ---------- */
 const ICON={
