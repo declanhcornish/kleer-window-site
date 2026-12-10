@@ -615,7 +615,7 @@ function postDialog(){
 }
 
 /* ---------- router + events ---------- */
-/* ---------- Text Blast: describe it, Claude writes it, Claude sends it from Messages ---------- */
+/* ---------- Text Blast: describe it, pick one of 3 versions, confirm, and the Mac helper texts it from Messages ---------- */
 const BOOK_LINK='https://kleerwindow.com/#book';
 const BL=()=>S.settings.blasts||(S.settings.blasts=[]);
 function curBlast(create){let b=BL().find(x=>x.status!=='sent');if(!b&&create){b={id:uid(),created:today(),audience:'past',town:'',brief:'',message:'',status:'draft',excluded:[]};BL().unshift(b)}return b}
@@ -640,25 +640,37 @@ function blastPreview(b,go){
   <div class="bubbles">${go.slice(0,3).map(r=>`<div class="bubble"><div class="score">${esc(r.name||'No name')} / ${fmtPhone(r.phone)}</div><p>${esc(fillMsg(b.message,r.name)).replace(/\n/g,'<br>')}</p></div>`).join('')}</div>`;
 }
 let genBusy=false;
+const STYLES=['Keep it short and direct.','Make it warm and personal, like a neighbor.','Lead with urgency: spots are filling up.'];
 async function generateBlast(){
   if(genBusy)return;const b=curBlast(true);b.brief=$('#blBrief').value.trim();if(!b.brief)return;
-  const btn=$('#blWrite'),msg=$('#blGenMsg');genBusy=true;btn.disabled=true;btn.textContent='Writing...';msg.textContent='';
+  const btn=$('#blWrite'),msg=$('#blGenMsg');genBusy=true;btn.disabled=true;btn.textContent='Writing 3 versions...';msg.textContent='';
   const sel=$('#blAud'),who=sel?sel.options[sel.selectedIndex].text:'';
   try{
-    const r=await api({type:'crm_generate',token,brief:b.brief,audience:who,previous:String(b.message||'').trim()||''});
-    if(r.expired){genBusy=false;return signOut()}
-    if(!r.ok)throw new Error(r.nokey?'Generate is not switched on yet. Declan needs to add the Claude key once.':(r.error||'Could not write it.'));
-    b.message=r.text;if(b.status==='writing')b.status='draft';save();genBusy=false;render();
-  }catch(e){genBusy=false;const m=$('#blGenMsg');if(m)m.textContent=e.message==='Failed to fetch'?'Could not reach the server. Try again.':e.message;const w=$('#blWrite');if(w){w.disabled=false;w.textContent=String(b.message||'').trim()?'Generate another':'Generate'}}
+    const rs=await Promise.all(STYLES.map(st=>api({type:'crm_generate',token,brief:b.brief+'\n\nStyle for this version: '+st,audience:who,previous:''}).catch(e=>({ok:false,error:e.message}))));
+    if(rs.some(r=>r.expired)){genBusy=false;return signOut()}
+    const good=rs.filter(r=>r.ok&&r.text).map(r=>r.text);
+    if(!good.length){const r=rs[0]||{};throw new Error(r.nokey?'Generate is not switched on yet.':(r.error||'Could not write it.'))}
+    b.options=good;b.chosen=-1;delete b.notice;save();genBusy=false;render();
+  }catch(e){genBusy=false;const m=$('#blGenMsg');if(m)m.textContent=e.message==='Failed to fetch'?'Could not reach the server. Try again.':e.message;const w=$('#blWrite');if(w){w.disabled=false;w.textContent='Generate'}}
+}
+function confirmSend(n,onYes){
+  let d=$('#cfmDlg');if(!d){d=document.createElement('dialog');d.id='cfmDlg';document.body.appendChild(d)}
+  d.innerHTML=`<div style="padding:22px"><h1 style="font-size:20px;margin:0 0 6px">Do you want to send a text blast?</h1><p class="sub" style="margin:0 0 16px">This texts ${n} ${n===1?'person':'people'} from your phone number right away. It cannot be taken back.</p><div class="actions"><button class="ghost" id="cfmNo">No, wait</button><button id="cfmYes">Do it now</button></div></div>`;
+  d.querySelector('#cfmNo').onclick=()=>d.close();
+  d.querySelector('#cfmYes').onclick=()=>{d.close();onYes()};
+  d.showModal();
 }
 views.blast=()=>{
   const b=curBlast(false)||{audience:'past',town:'',brief:'',message:'',status:'draft',excluded:[]};
   const towns=[...new Set(S.customers.map(c=>c.town).filter(Boolean))].sort();
-  const rec=b.status==='ready'&&b.recipients?b.recipients:blastAudience(b),ex=new Set(b.excluded||[]),go=rec.filter(r=>!ex.has(r.phone));
-  const lock=b.status==='ready'?'disabled':'';
+  const busy=b.status==='queued'||b.status==='sending';
+  const rec=busy&&b.recipients?b.recipients:blastAudience(b),ex=new Set(b.excluded||[]),go=rec.filter(r=>!ex.has(r.phone));
+  const lock=busy?'disabled':'';
   const sent=BL().filter(x=>x.status==='sent');
-  const banner=b.status==='ready'?`<div class="flag good"><div><b>Sent to Claude. Nothing has gone out yet.</b><p>Open Claude and say: send my text blast. Claude shows you the count and sends it from your Messages app after you say yes.</p><p><button class="sm ghost" id="blUnlock">Take it back to edit</button></p></div></div>`:'';
-  return `<h1>Text Blast</h1><p class="sub">Describe the text you want and tap Generate. Check it, then one button sends it to Claude to text every customer from your Messages app.</p>
+  const banner=busy?`<div class="flag good"><div><b>${b.status==='queued'?'Sending now':'Texts are going out'}</b><p>Your Mac is texting ${b.recipients?b.recipients.length:go.length} ${go.length===1?'person':'people'} from Messages. This usually starts within a minute. Your Mac has to be on and awake.</p></div></div>`
+    :b.notice?`<div class="flag bad"><div><b>${esc(b.notice)}</b></div></div>`:'';
+  const opts=b.options||[];
+  return `<h1>Text Blast</h1><p class="sub">Describe the text you want and tap Generate. Choose one of the 3 versions, then tap Send Text Blast.</p>
   ${banner}
   <div class="card"><h2 style="margin-top:0">1. Who gets it</h2>
     <div class="row"><select id="blAud" ${lock}>${[['me','Declan Cornish (test to my phone)'],['past','Past customers (had a job)'],['all','Every customer with a phone'],['due','Due to rebook'],['town','One town']].map(([v,l])=>`<option value="${v}" ${b.audience===v?'selected':''}>${l}</option>`).join('')}</select>
@@ -669,15 +681,16 @@ views.blast=()=>{
   </div>
   <div class="card"><h2 style="margin-top:0">2. Describe what you want to say</h2>
     <textarea id="blBrief" rows="4" style="width:100%" placeholder="What the text should say, the offer, and the feel." ${lock}>${esc(b.brief||'')}</textarea>
-    <div class="row" style="margin:10px 0 0"><button id="blWrite" ${lock||(!String(b.brief||'').trim()?'disabled':'')}>${String(b.message||'').trim()?'Generate another':'Generate'}</button><span id="blGenMsg" class="score"></span></div>
+    <div class="row" style="margin:10px 0 0"><button id="blWrite" ${lock||(!String(b.brief||'').trim()?'disabled':'')}>${opts.length?'Generate 3 new versions':'Generate'}</button><span id="blGenMsg" class="score"></span></div>
+    ${opts.length?`<div class="opts">${opts.map((o,i)=>`<div class="opt ${b.chosen===i?'on':''}"><div class="score">Version ${i+1}</div><p>${esc(o).replace(/\n/g,'<br>')}</p><button class="sm ${b.chosen===i?'':'ghost'}" data-choose="${i}" ${lock}>${b.chosen===i?'Chosen':'Choose'}</button></div>`).join('')}</div>`:''}
   </div>
-  <div class="card"><h2 style="margin-top:0">3. The text</h2>
-    <textarea id="blMsg" rows="6" style="width:100%" placeholder="Your text appears here after you tap Generate. You can also type or edit it yourself." ${lock}>${esc(b.message||'')}</textarea>
-    <p class="score">{name} becomes each customer's first name. {link} becomes your booking link. "Reply STOP to opt out." is added to the end.</p>
+  <div class="card"><h2 style="margin-top:0">3. The text that goes out</h2>
+    <textarea id="blMsg" rows="5" style="width:100%" placeholder="Choose a version above, or type your own." ${lock}>${esc(b.message||'')}</textarea>
+    <p class="score">{name} becomes each customer's first name. {link} becomes your booking link. "Reply STOP to opt out." is added to the end. You can edit the text here.</p>
     <div id="blPrev">${blastPreview(b,go)}</div>
   </div>
-  ${b.status==='ready'?'':`<div class="row"><button id="blSend" ${!String(b.message||'').trim()||!go.length?'disabled':''}>Send to Claude</button><span class="score">Nothing goes out until you tell Claude to send it.</span></div>`}
-  <h2>Sent before</h2>${sent.length?`<div class="tbl"><table><tr><th>Sent</th><th class="n">Texts</th><th>Message</th></tr>${sent.map(x=>`<tr><td>${fmtDate(x.sentAt)}</td><td class="n">${x.sentCount||0}${x.audience==='me'?' (test)':''}</td><td class="score">${esc(String(x.message).slice(0,140))}</td></tr>`).join('')}</table></div>`:'<div class="empty">No text blasts sent yet.</div>'}`;
+  ${busy?'':`<div class="row"><button id="blSend" ${!String(b.message||'').trim()||!go.length?'disabled':''}>Send Text Blast</button><span class="score">You get one more check before anything goes out.</span></div>`}
+  <h2>Sent before</h2>${sent.length?`<div class="tbl"><table><tr><th>Sent</th><th class="n">Texts</th><th>Message</th></tr>${sent.map(x=>`<tr><td>${fmtDate(x.sentAt)}</td><td class="n">${x.sentCount||0}${x.failed?`, ${x.failed} failed`:''}${x.audience==='me'?' (test)':''}</td><td class="score">${esc(String(x.message).slice(0,140))}</td></tr>`).join('')}</table></div>`:'<div class="empty">No text blasts sent yet.</div>'}`;
 };
 /* ---------- home page: big section buttons ---------- */
 const ICON={
@@ -936,7 +949,7 @@ views.menu=()=>{
     areas:`${left} street${left===1?'':'s'} left to knock`,
     improve:`Average job ${money(st.avg)}`,
     social:`${g?+g.reviews||0:0} Google reviews`,
-    blast:(()=>{const b=curBlast(false);return b?(b.status==='ready'?'Ready for Claude to send':'Draft in progress'):'Text every customer at once'})(),
+    blast:(()=>{const b=curBlast(false);return b?(b.status==='queued'||b.status==='sending'?'Sending now':'Draft in progress'):'Text every customer at once'})(),
     pay:(()=>{const p=payData();const o=p.owed.reduce((a,g)=>a+(+g.amount||0),0);return o?`Business owes ${money(o)} for gas`:`Business kept ${money(p.made.business)}`})(),
     invest:(()=>{const L=S.settings.invest;return L?`${L.filter(x=>x.status==='doing').length} in progress, ${L.filter(x=>x.status==='idea'||x.status==='plan').length} to do`:'Money and time to put in'})(),
     team:(()=>{const L=S.settings.team;const n=L?L.filter(x=>x.status!=='inactive').length:1;return `${n} on the team`})(),
@@ -959,11 +972,13 @@ function render(){
 }
 window.addEventListener('hashchange',render);
 document.addEventListener('click',e=>{
-  const t=e.target.closest('#blWrite,#blSend,#blUnlock,[data-job],[data-taskdone],[data-remind],[data-week],#newReq,[data-newon],[data-sheet],[data-delrow],#addRow,#doPaste,[data-cust],[data-filter],[data-street],[data-acct],[data-copy],[data-asked],#addCust,#addStreet,#addPost,#exp,#expCsv,#signout');
+  const t=e.target.closest('#blWrite,#blSend,#blUnlock,[data-choose],[data-job],[data-taskdone],[data-remind],[data-week],#newReq,[data-newon],[data-sheet],[data-delrow],#addRow,#doPaste,[data-cust],[data-filter],[data-street],[data-acct],[data-copy],[data-asked],#addCust,#addStreet,#addPost,#exp,#expCsv,#signout');
   if(!t||t.closest('dialog'))return;
   if(t.dataset.job)return jobDialog(null,t.dataset.job);
   if(t.id==='blWrite'){generateBlast();return}
-  if(t.id==='blSend'){const b=curBlast(true);const go=blastAudience(b).filter(r=>!(b.excluded||[]).includes(r.phone));if(!go.length||!String(b.message||'').trim())return;b.recipients=go;b.status='ready';b.readyAt=today();save();return render()}
+  if(t.id==='blSend'){const b=curBlast(true);const go=blastAudience(b).filter(r=>!(b.excluded||[]).includes(r.phone));if(!go.length||!String(b.message||'').trim())return;
+    confirmSend(go.length,()=>{b.recipients=go;b.status='queued';b.queuedAt=Date.now();delete b.notice;save();render()});return}
+  if(t.dataset.choose!==undefined){const b=curBlast(true);const k=+t.dataset.choose;b.chosen=k;b.message=(b.options||[])[k]||'';save();return render()}
   if(t.id==='blUnlock'){const b=curBlast(false);if(b){b.status='draft';delete b.recipients;save()}return render()}
   if(t.dataset.taskdone){const a=S.activities.find(x=>x.id===t.dataset.taskdone);if(a){a.done=true;save();render()}return}
   if(t.dataset.remind){const j=S.jobs.find(x=>x.id===t.dataset.remind),c=S.customers.find(x=>x.id===j.cid)||{};navigator.clipboard.writeText(`Hi ${(c.name||'there').split(/\s|&/)[0]}, a friendly reminder from Kleer Window: the invoice for your ${fmtDate(j.date)} cleaning is ${money(j.amount)}. Thank you for choosing us!`);t.textContent='Copied';return}
@@ -1000,7 +1015,7 @@ document.addEventListener('input',e=>{
   if(e.target.dataset.target){S.settings.targets[e.target.dataset.target]=(+e.target.value||0)/(+e.target.dataset.mult);save()}
   if(e.target.dataset.glog&&e.target.type==='number'){S.settings.goalLog=Object.assign({},S.settings.goalLog,{[e.target.dataset.glog]:Math.max(0,+e.target.value||0)});save()}
   if(e.target.id==='blBrief'){const b=curBlast(true);b.brief=e.target.value;save();const w=$('#blWrite');if(w)w.disabled=!e.target.value.trim()}
-  if(e.target.id==='blMsg'){const b=curBlast(true);b.message=e.target.value;if(b.status==='writing')b.status='draft';save();const go=blastAudience(b).filter(r=>!(b.excluded||[]).includes(r.phone));$('#blPrev').innerHTML=blastPreview(b,go);const sb=$('#blSend');if(sb)sb.disabled=!e.target.value.trim()||!go.length}
+  if(e.target.id==='blMsg'){const b=curBlast(true);b.message=e.target.value;b.chosen=(b.options||[]).indexOf(e.target.value);save();const go=blastAudience(b).filter(r=>!(b.excluded||[]).includes(r.phone));$('#blPrev').innerHTML=blastPreview(b,go);const sb=$('#blSend');if(sb)sb.disabled=!e.target.value.trim()||!go.length}
   if(e.target.id==='rebook'){S.settings.rebookMonths=Math.max(1,+e.target.value||12);save()}
 });
 document.addEventListener('change',e=>{
@@ -1034,6 +1049,6 @@ function download(name,text,type){const a=document.createElement('a');a.href=URL
   if(pending.length)flush();
   const refresh=()=>{if(document.visibilityState==='visible'&&token&&!pending.length&&!pendingSettings&&!flushing&&!$('#dlg').open&&!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#view input,#view textarea,#view select')))load().then(render)};
   document.addEventListener('visibilitychange',refresh);setInterval(refresh,120000);
-  setInterval(()=>{const b=S&&curBlast(false);if(location.hash==='#blast'&&b&&(b.status==='writing'||b.status==='ready'))refresh()},15000);
+  setInterval(()=>{const b=S&&curBlast(false);if(location.hash==='#blast'&&b&&(b.status==='queued'||b.status==='sending'))refresh()},8000);
 })();
 })();

@@ -82,3 +82,7 @@ details summary{cursor:pointer}button:disabled{opacity:.4;cursor:default}
 @media(max-width:820px){.splitrow{grid-template-columns:1fr 1fr}}
 .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}.tcard{margin:0}
 .tinfo{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}.tinfo a{color:var(--accent);text-decoration:none}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}.opt{border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.opt p{margin:0;flex:1}.opt.on{border-color:var(--accent);background:#1b2633}.opt button{align-self:flex-start}
+@media(max-width:820px){.opts{grid-template-columns:1fr}}
+#cfmDlg{width:min(440px,94vw)}
