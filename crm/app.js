@@ -615,14 +615,53 @@ function postDialog(){
 }
 
 /* ---------- router + events ---------- */
+/* ---------- home page: big section buttons ---------- */
+const ICON={
+  home:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  goals:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  pipeline:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/>',
+  schedule:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  customers:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  sheet:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+  areas:'<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+  improve:'<path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/>',
+  social:'<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  settings:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>'
+};
+const SECTIONS=[['home','Today'],['goals','Goals'],['pipeline','Pipeline'],['schedule','Schedule'],['customers','Customers'],['sheet','Sheet'],['areas','Areas'],['improve','Get better'],['social','Social'],['settings','Data']];
+views.menu=()=>{
+  const st=stats(),t=today();
+  const due=S.activities.filter(a=>a.kind==='task'&&!a.done&&a.due&&a.due<=t).length;
+  const goalsHit=goalData().G.filter(x=>x[4]>=1).length;
+  const open=S.jobs.filter(j=>j.status==='request'||j.status==='quote');
+  const d=new Date(t+'T12:00'),mon=addDays(t,-((d.getDay()+6)%7)),sun=addDays(mon,7);
+  const week=S.jobs.filter(j=>j.status==='scheduled'&&j.date>=mon&&j.date<sun).length;
+  const left=S.streets.filter(s=>!s.hit).length;
+  const g=S.accounts.find(a=>/google/i.test(a.platform));
+  const sub={
+    home:due?`${due} follow-up${due>1?'s':''} due`:'Nothing due today',
+    goals:`${goalsHit} of 20 goals hit`,
+    pipeline:open.length?`${open.length} open, ${money(open.reduce((s,j)=>s+(+j.amount||0),0))}`:'No open requests or quotes',
+    schedule:`${week} job${week===1?'':'s'} this week`,
+    customers:`${S.customers.length} customers`,
+    sheet:`${S.customers.length} customers, ${S.jobs.length} jobs`,
+    areas:`${left} street${left===1?'':'s'} left to knock`,
+    improve:`Average job ${money(st.avg)}`,
+    social:`${g?+g.reviews||0:0} Google reviews`,
+    settings:'Backup, export, targets'
+  };
+  return `<h1>Kleer CRM</h1><p class="sub">Pick where you want to go. Tap Kleer CRM at the top to come back here.</p>
+  <div class="tiles">${SECTIONS.map(([k,l])=>`<a class="tile" href="#${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg><b>${l}</b><span>${esc(sub[k])}</span></a>`).join('')}</div>`;
+};
 views.signin=()=>`<div class="card" style="max-width:420px;margin:60px auto"><h1>Sign in</h1><p class="sub">Enter your email. If it has access, a sign-in link arrives in a minute. Check Trash and Spam if you do not see it.</p>
   <form id="signin" class="row"><input type="email" id="email" placeholder="you@gmail.com" required style="flex:1"><button>Email me a link</button></form><p class="score" id="signinMsg"></p></div>`;
 views.loading=()=>`<div class="empty" style="margin-top:60px">${loadError?esc('Could not load: '+loadError):'Loading your customers...'}</div>`;
 function render(){
-  if(!token||!S){$('#view').innerHTML=token?views.loading():views.signin();document.querySelector('nav').style.visibility='hidden';return}
-  document.querySelector('nav').style.visibility='';
-  const r=(location.hash.slice(1)||'home');const v=views[r]?r:'home';
-  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+v));
+  const here=$('#here');
+  if(!token||!S){$('#view').innerHTML=token?views.loading():views.signin();here.textContent='';return}
+  const r=(location.hash.slice(1)||'menu');const v=views[r]&&!['signin','loading'].includes(r)?r:'menu';
+  const sec=SECTIONS.find(x=>x[0]===v);here.textContent=sec?sec[1]:'';
+  window.scrollTo(0,0);
   $('#view').innerHTML=views[v]();
   const sort=$('#sort');if(sort)sort.value=custSort;
 }
@@ -687,7 +726,7 @@ document.addEventListener('drop',e=>{const col=e.target.closest&&e.target.closes
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 (async function boot(){
   const m=location.hash.match(/^#t=([\w.-]+)/);
-  if(m){token=m[1];localStorage.setItem(TK,token);history.replaceState(null,'',location.pathname+'#home')}
+  if(m){token=m[1];localStorage.setItem(TK,token);history.replaceState(null,'',location.pathname+'#menu')}
   if(!token)return render();
   try{const c=JSON.parse(localStorage.getItem(CK));if(c&&c.customers){S=c;S.activities=S.activities||[];snapshot();}}catch(e){}
   render();

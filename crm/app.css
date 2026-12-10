@@ -1,10 +1,8 @@
 :root{--bg:#161719;--panel:#1f2023;--line:#2e3034;--text:#ececec;--mute:#9a9ca1;--accent:#7cc4ff;--good:#5fd08a;--warn:#f2c14e;--bad:#ff6b6b;font-family:-apple-system,BlinkMacSystemFont,"Inter",Segoe UI,sans-serif}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-size:15px;line-height:1.45}
 .top{position:sticky;top:0;z-index:5;display:flex;gap:24px;align-items:center;padding:12px 24px;background:#111214;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.brand{display:flex;gap:10px;align-items:center;font-weight:700;letter-spacing:.02em}
+.brand{color:var(--text);text-decoration:none;display:flex;gap:10px;align-items:center;font-weight:700;letter-spacing:.02em}
 .logo{display:inline-grid;place-items:center;width:28px;height:28px;border:2px solid var(--text);font-weight:800}
-nav{display:flex;gap:4px;flex-wrap:wrap}nav a{color:var(--mute);text-decoration:none;padding:6px 12px;border-radius:6px}
-nav a.on,nav a:hover{color:var(--text);background:var(--panel)}
 main{max-width:1180px;margin:0 auto;padding:24px}
 h1{font-size:26px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 10px}.sub{color:var(--mute);margin:0 0 18px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
@@ -50,3 +48,11 @@ select.cell{appearance:none;cursor:pointer}
 .jcard .pill{margin-top:6px;margin-right:4px}
 a.ghostlink{background:transparent;color:var(--text);border:1px solid var(--line);padding:4px 10px;font-size:13px}
 details summary{cursor:pointer;margin:4px 0}
+
+.here{color:var(--mute);font-weight:600}.here:not(:empty)::before{content:"/";margin-right:14px;color:var(--line)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:8px}
+.tile{display:flex;flex-direction:column;justify-content:flex-end;gap:4px;min-height:150px;padding:20px;background:var(--panel);border:1px solid var(--line);border-radius:14px;color:var(--text);text-decoration:none;transition:transform .12s ease,border-color .12s ease,background .12s ease}
+.tile svg{width:30px;height:30px;margin-bottom:auto;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tile b{font-size:21px}.tile span{color:var(--mute);font-size:14px}
+.tile:hover{transform:translateY(-2px);border-color:var(--accent);background:#24262a}.tile:active{transform:scale(.98)}
+@media(max-width:560px){.tiles{grid-template-columns:1fr 1fr;gap:10px}.tile{min-height:124px;padding:16px}.tile b{font-size:18px}.tile span{font-size:13px}}
