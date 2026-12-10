@@ -38,7 +38,7 @@ function save(){
   if(!S)return;
   TABLES.forEach(t=>{const cur={};S[t].forEach(r=>{cur[r.id]=1;const j=JSON.stringify(r);if(synced[t][r.id]!==j){pending.push({t,rec:JSON.parse(j)});synced[t][r.id]=j}});
     Object.keys(synced[t]).forEach(id=>{if(!cur[id]){pending.push({t,del:id});delete synced[t][id]}})});
-  const sj=JSON.stringify(S.settings);if(sj!==synced.settings){pendingSettings=JSON.parse(sj);synced.settings=sj}
+  const sj=JSON.stringify(S.settings);if(sj!==synced.settings){const prev=JSON.parse(synced.settings||'{}'),cur=JSON.parse(sj),d={};Object.keys(cur).forEach(k=>{if(JSON.stringify(cur[k])!==JSON.stringify(prev[k]))d[k]=cur[k]});pendingSettings=Object.assign(pendingSettings||{},d);synced.settings=sj}
   localStorage.setItem(CK,JSON.stringify(S));localStorage.setItem(PK,JSON.stringify(pending));
   if(pending.length||pendingSettings){setStatus('Saving...');clearTimeout(timer);timer=setTimeout(flush,700)}
 }
@@ -53,7 +53,7 @@ async function flush(){
     if(r.expired){pending=ops.concat(pending);return signOut()}
     if(!r.ok)throw new Error(r.error);
     setStatus('Saved');
-  }catch(e){failed=true;pending=ops.concat(pending);if(settings&&!pendingSettings)pendingSettings=settings;setStatus('Offline, will retry')}
+  }catch(e){failed=true;pending=ops.concat(pending);if(settings)pendingSettings=Object.assign({},settings,pendingSettings||{});setStatus('Offline, will retry')}
   finally{flushing=false;localStorage.setItem(PK,JSON.stringify(pending))}
   if(pending.length||pendingSettings){clearTimeout(timer);timer=setTimeout(flush,failed?8000:300)}
 }
@@ -615,6 +615,58 @@ function postDialog(){
 }
 
 /* ---------- router + events ---------- */
+/* ---------- Text Blast: describe it, Claude writes it, Claude sends it from Messages ---------- */
+const BOOK_LINK='https://kleerwindow.com/#book';
+const BL=()=>S.settings.blasts||(S.settings.blasts=[]);
+function curBlast(create){let b=BL().find(x=>x.status!=='sent');if(!b&&create){b={id:uid(),created:today(),audience:'past',town:'',brief:'',message:'',status:'draft',excluded:[]};BL().unshift(b)}return b}
+const normPhone=p=>{let d=String(p||'').replace(/\D/g,'');if(d.length===11&&d[0]==='1')d=d.slice(1);return d.length===10?'+1'+d:''};
+const fmtPhone=p=>p.replace(/^\+1(\d{3})(\d{3})(\d{4})$/,'($1) $2-$3');
+function blastAudience(b){
+  const st=stats();let list;
+  if(b.audience==='past')list=st.custs.filter(c=>c.count>0);
+  else if(b.audience==='due')list=st.custs.filter(c=>c.count>0&&c.due&&c.due<=addMonths(today(),HORIZON)&&!c.upcoming);
+  else if(b.audience==='town')list=st.custs.filter(c=>(c.town||'')===b.town);
+  else list=st.custs;
+  const seen=new Set(),opt=new Set(S.settings.optOut||[]),out=[];
+  list.forEach(c=>{const p=normPhone(c.phone);if(!p||seen.has(p)||opt.has(p))return;seen.add(p);out.push({cid:c.id,name:c.name||'',phone:p,town:c.town||''})});
+  return out;
+}
+function fillMsg(m,name){let t=String(m||'').replace(/\{name\}/g,String(name||'').trim().split(/\s|&/)[0]||'there').replace(/\{link\}/g,BOOK_LINK).trim();if(t&&!/\bstop\b/i.test(t))t+='\n\nReply STOP to opt out.';return t}
+function blastPreview(b,go){
+  if(!String(b.message||'').trim())return '<div class="empty">The text shows up here once it is written.</div>';
+  const n=fillMsg(b.message,'Alexandra').length;
+  return `<p class="score">About ${n} characters${n>160?`, sent as ${Math.ceil(n/153)} text segments`:''}. Here is how it reads for real customers:</p>
+  <div class="bubbles">${go.slice(0,3).map(r=>`<div class="bubble"><div class="score">${esc(r.name||'No name')} / ${fmtPhone(r.phone)}</div><p>${esc(fillMsg(b.message,r.name)).replace(/\n/g,'<br>')}</p></div>`).join('')}</div>`;
+}
+views.blast=()=>{
+  const b=curBlast(false)||{audience:'past',town:'',brief:'',message:'',status:'draft',excluded:[]};
+  const towns=[...new Set(S.customers.map(c=>c.town).filter(Boolean))].sort();
+  const rec=b.status==='ready'&&b.recipients?b.recipients:blastAudience(b),ex=new Set(b.excluded||[]),go=rec.filter(r=>!ex.has(r.phone));
+  const lock=b.status==='ready'?'disabled':'';
+  const sent=BL().filter(x=>x.status==='sent');
+  const banner=b.status==='writing'?`<div class="flag"><div><b>Claude is up next</b><p>Open Claude and say: write my text blast. The text appears below on its own.</p></div></div>`
+    :b.status==='ready'?`<div class="flag good"><div><b>Sent to Claude. Nothing has gone out yet.</b><p>Open Claude and say: send my text blast. Claude shows you the count and sends it from your Messages app after you say yes.</p><p><button class="sm ghost" id="blUnlock">Take it back to edit</button></p></div></div>`:'';
+  return `<h1>Text Blast</h1><p class="sub">Describe the text you want. Claude writes it, you check it here, then one button sends it to Claude to text every customer from your Messages app.</p>
+  ${banner}
+  <div class="card"><h2 style="margin-top:0">1. Who gets it</h2>
+    <div class="row"><select id="blAud" ${lock}>${[['past','Past customers (had a job)'],['all','Every customer with a phone'],['due','Due to rebook'],['town','One town']].map(([v,l])=>`<option value="${v}" ${b.audience===v?'selected':''}>${l}</option>`).join('')}</select>
+    ${b.audience==='town'?`<select id="blTown" ${lock}><option value="">Pick a town</option>${towns.map(t=>`<option ${b.town===t?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}</div>
+    <p class="score"><b style="color:var(--text)">${go.length} customers</b> get it. Customers with no phone, repeat numbers and anyone who opted out are left out.</p>
+    <details><summary class="score">See or change the list</summary><div class="tbl" style="max-height:340px;overflow:auto;margin-top:8px"><table><tr><th>Send</th><th>Name</th><th>Phone</th><th>Town</th></tr>
+    ${rec.map(r=>`<tr><td><input type="checkbox" data-blx="${r.phone}" ${ex.has(r.phone)?'':'checked'} ${lock}></td><td>${esc(r.name||'No name')}</td><td>${fmtPhone(r.phone)}</td><td>${esc(r.town)}</td></tr>`).join('')}</table></div></details>
+  </div>
+  <div class="card"><h2 style="margin-top:0">2. Describe what you want to say</h2>
+    <textarea id="blBrief" rows="4" style="width:100%" placeholder="What the text should say, the offer, and the feel." ${lock}>${esc(b.brief||'')}</textarea>
+    <div class="row" style="margin:10px 0 0"><button id="blWrite" ${lock||(!String(b.brief||'').trim()?'disabled':'')}>Have Claude write it</button></div>
+  </div>
+  <div class="card"><h2 style="margin-top:0">3. The text</h2>
+    <textarea id="blMsg" rows="6" style="width:100%" placeholder="Claude's version lands here. You can also type or edit it yourself." ${lock}>${esc(b.message||'')}</textarea>
+    <p class="score">{name} becomes each customer's first name. {link} becomes your booking link. "Reply STOP to opt out." is added to the end.</p>
+    <div id="blPrev">${blastPreview(b,go)}</div>
+  </div>
+  ${b.status==='ready'?'':`<div class="row"><button id="blSend" ${!String(b.message||'').trim()||!go.length?'disabled':''}>Send to Claude</button><span class="score">Nothing goes out until you tell Claude to send it.</span></div>`}
+  <h2>Sent before</h2>${sent.length?`<div class="tbl"><table><tr><th>Sent</th><th class="n">Texts</th><th>Message</th></tr>${sent.map(x=>`<tr><td>${fmtDate(x.sentAt)}</td><td class="n">${x.sentCount||0}</td><td class="score">${esc(String(x.message).slice(0,140))}</td></tr>`).join('')}</table></div>`:'<div class="empty">No text blasts sent yet.</div>'}`;
+};
 /* ---------- home page: big section buttons ---------- */
 const ICON={
   home:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
@@ -626,9 +678,10 @@ const ICON={
   areas:'<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
   improve:'<path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/>',
   social:'<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  blast:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   settings:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>'
 };
-const SECTIONS=[['home','Today'],['goals','Goals'],['pipeline','Pipeline'],['schedule','Schedule'],['customers','Customers'],['sheet','Sheet'],['areas','Areas'],['improve','Get better'],['social','Social'],['settings','Data']];
+const SECTIONS=[['home','Today'],['goals','Goals'],['pipeline','Pipeline'],['schedule','Schedule'],['customers','Customers'],['sheet','Sheet'],['areas','Areas'],['improve','Get better'],['social','Social'],['blast','Text Blast'],['settings','Data']];
 views.menu=()=>{
   const st=stats(),t=today();
   const due=S.activities.filter(a=>a.kind==='task'&&!a.done&&a.due&&a.due<=t).length;
@@ -648,6 +701,7 @@ views.menu=()=>{
     areas:`${left} street${left===1?'':'s'} left to knock`,
     improve:`Average job ${money(st.avg)}`,
     social:`${g?+g.reviews||0:0} Google reviews`,
+    blast:(()=>{const b=curBlast(false);return b?({writing:'Waiting on Claude to write it',ready:'Ready for Claude to send'}[b.status]||'Draft in progress'):'Text every customer at once'})(),
     settings:'Backup, export, targets'
   };
   return `<h1>Kleer CRM</h1><p class="sub">Pick where you want to go. Tap Kleer CRM at the top to come back here.</p>
@@ -667,9 +721,12 @@ function render(){
 }
 window.addEventListener('hashchange',render);
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-job],[data-taskdone],[data-remind],[data-week],#newReq,[data-newon],[data-sheet],[data-delrow],#addRow,#doPaste,[data-cust],[data-filter],[data-street],[data-acct],[data-copy],[data-asked],#addCust,#addStreet,#addPost,#exp,#expCsv,#signout');
+  const t=e.target.closest('#blWrite,#blSend,#blUnlock,[data-job],[data-taskdone],[data-remind],[data-week],#newReq,[data-newon],[data-sheet],[data-delrow],#addRow,#doPaste,[data-cust],[data-filter],[data-street],[data-acct],[data-copy],[data-asked],#addCust,#addStreet,#addPost,#exp,#expCsv,#signout');
   if(!t||t.closest('dialog'))return;
   if(t.dataset.job)return jobDialog(null,t.dataset.job);
+  if(t.id==='blWrite'){const b=curBlast(true);b.brief=$('#blBrief').value.trim();if(!b.brief)return;b.status='writing';b.askedAt=today();save();return render()}
+  if(t.id==='blSend'){const b=curBlast(true);const go=blastAudience(b).filter(r=>!(b.excluded||[]).includes(r.phone));if(!go.length||!String(b.message||'').trim())return;b.recipients=go;b.status='ready';b.readyAt=today();save();return render()}
+  if(t.id==='blUnlock'){const b=curBlast(false);if(b){b.status='draft';delete b.recipients;save()}return render()}
   if(t.dataset.taskdone){const a=S.activities.find(x=>x.id===t.dataset.taskdone);if(a){a.done=true;save();render()}return}
   if(t.dataset.remind){const j=S.jobs.find(x=>x.id===t.dataset.remind),c=S.customers.find(x=>x.id===j.cid)||{};navigator.clipboard.writeText(`Hi ${(c.name||'there').split(/\s|&/)[0]}, a friendly reminder from Kleer Window: the invoice for your ${fmtDate(j.date)} cleaning is ${money(j.amount)}. Thank you for choosing us!`);t.textContent='Copied';return}
   if(t.dataset.week){weekOff=t.dataset.week==='0'?0:weekOff+(+t.dataset.week);return render()}
@@ -704,12 +761,17 @@ document.addEventListener('input',e=>{
   if(e.target.id==='reviewLink'){S.settings.reviewLink=e.target.value.trim();save()}
   if(e.target.dataset.target){S.settings.targets[e.target.dataset.target]=(+e.target.value||0)/(+e.target.dataset.mult);save()}
   if(e.target.dataset.glog&&e.target.type==='number'){S.settings.goalLog=Object.assign({},S.settings.goalLog,{[e.target.dataset.glog]:Math.max(0,+e.target.value||0)});save()}
+  if(e.target.id==='blBrief'){const b=curBlast(true);b.brief=e.target.value;save();const w=$('#blWrite');if(w)w.disabled=!e.target.value.trim()}
+  if(e.target.id==='blMsg'){const b=curBlast(true);b.message=e.target.value;if(b.status==='writing')b.status='draft';save();const go=blastAudience(b).filter(r=>!(b.excluded||[]).includes(r.phone));$('#blPrev').innerHTML=blastPreview(b,go);const sb=$('#blSend');if(sb)sb.disabled=!e.target.value.trim()||!go.length}
   if(e.target.id==='rebook'){S.settings.rebookMonths=Math.max(1,+e.target.value||12);save()}
 });
 document.addEventListener('change',e=>{
   if(e.target.classList.contains('cell'))return sheetEdit(e.target);
   if(e.target.dataset.glog&&e.target.type==='checkbox'){S.settings.goalLog=Object.assign({},S.settings.goalLog,{[e.target.dataset.glog]:e.target.checked});save();return render()}
   if(e.target.dataset.glog&&e.target.type==='number')return render();
+  if(e.target.id==='blAud'){const b=curBlast(true);b.audience=e.target.value;b.excluded=[];save();return render()}
+  if(e.target.id==='blTown'){const b=curBlast(true);b.town=e.target.value;b.excluded=[];save();return render()}
+  if(e.target.dataset.blx){const b=curBlast(true);const x=new Set(b.excluded||[]);e.target.checked?x.delete(e.target.dataset.blx):x.add(e.target.dataset.blx);b.excluded=[...x];save();return render()}
   if(e.target.id==='seasonStart'&&e.target.value){S.settings.seasonStart=e.target.value;save();return render()}
   if(e.target.id==='sort'){custSort=e.target.value;render()}
   if(e.target.id==='imp'&&e.target.files[0]){e.target.files[0].text().then(t=>{const d=JSON.parse(t);if(d.customers&&d.jobs){if(!confirm('Replace every customer, job and street with this backup? Mos will see the change too.'))return;['customers','jobs','streets','posts','accounts'].forEach(k=>S[k]=d[k]||[]);save();render()}else alert('That file is not a Kleer CRM backup.')})}
@@ -732,7 +794,8 @@ function download(name,text,type){const a=document.createElement('a');a.href=URL
   render();
   await load();render();
   if(pending.length)flush();
-  const refresh=()=>{if(document.visibilityState==='visible'&&token&&!pending.length&&!flushing&&!$('#dlg').open&&!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#view input,#view textarea,#view select')))load().then(render)};
+  const refresh=()=>{if(document.visibilityState==='visible'&&token&&!pending.length&&!pendingSettings&&!flushing&&!$('#dlg').open&&!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#view input,#view textarea,#view select')))load().then(render)};
   document.addEventListener('visibilitychange',refresh);setInterval(refresh,120000);
+  setInterval(()=>{const b=S&&curBlast(false);if(location.hash==='#blast'&&b&&(b.status==='writing'||b.status==='ready'))refresh()},15000);
 })();
 })();
