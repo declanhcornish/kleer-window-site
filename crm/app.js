@@ -234,6 +234,78 @@ views.improve=()=>{
   ${M.map(m=>{const r=Math.max(0,Math.min(1,m[3]||0));const cls=r>=1?'good':r>=.6?'warn':'bad';return `<tr><td><b>${m[0]}</b></td><td class="n">${m[1]}</td><td class="n">${m[2]}</td><td><div class="bar"><i style="width:${r*100}%;background:var(--${cls})"></i></div></td><td class="score">${m[4]}</td></tr>`}).join('')}</table></div>
   <h2>Crew payouts this season</h2>${payouts(st)}`;
 };
+/* ---------- Goals: first-month targets for a $100K summer ---------- */
+const SEASON_GOAL=100000,GOAL_TICKET=275;
+const MONTH_PLAN=[10000,22000,22000,20000,16000,10000];
+const seasonStart=()=>S.settings.seasonStart||'2027-05-01';
+function goalData(){
+  const start=seasonStart(),end=addMonths(start,1),sEnd=addMonths(start,MONTH_PLAN.length);
+  const inM=d=>d>=start&&d<end,inS=d=>d>=start&&d<sEnd,live=j=>j.status==='scheduled'||j.status==='done';
+  const log=S.settings.goalLog||{};
+  const dm=S.jobs.filter(j=>j.status==='done'&&inM(j.date));
+  const rev=dm.reduce((s,j)=>s+(+j.amount||0),0);
+  const booked=S.jobs.filter(j=>live(j)&&inS(j.date)).reduce((s,j)=>s+(+j.amount||0),0);
+  const wd=new Set(dm.map(j=>j.date)).size;
+  const prior=new Set(S.jobs.filter(j=>j.status==='done'&&j.date<start).map(j=>j.cid));
+  const rebooked=new Set(S.jobs.filter(j=>live(j)&&inS(j.date)&&prior.has(j.cid)).map(j=>j.cid)).size;
+  const plan=new Set(S.jobs.filter(j=>live(j)&&inS(j.date)&&+j.repeat>0).map(j=>j.cid)).size;
+  const newC=S.customers.filter(c=>c.created&&inM(c.created)&&!prior.has(c.id)&&S.jobs.some(j=>j.cid===c.id&&live(j))).length;
+  const quoted=S.jobs.filter(j=>inM(j.date)&&['quote','scheduled','done','lost'].includes(j.status));
+  const won=quoted.filter(live).length;
+  const comm=new Set(S.jobs.filter(j=>live(j)&&inS(j.date)&&(custOf(j).type==='commercial')).map(j=>j.cid)).size;
+  const g=S.accounts.find(a=>/google/i.test(a.platform));
+  const posts=S.posts.filter(p=>inM(p.date)).length;
+  const dmC=dm.map(custOf);
+  const full=dmC.filter(c=>c.phone&&c.name).length;
+  const paid=dm.filter(j=>j.invoice==='paid').length;
+  const hit=S.streets.filter(s=>s.hit).length;
+  const past=S.customers.filter(c=>prior.has(c.id)&&c.phone).length;
+  const r=(v,t)=>t?v/t:0;
+  const G=[
+    ['Money','Finish '+money(MONTH_PLAN[0])+' of jobs this month',money(rev),money(MONTH_PLAN[0]),r(rev,MONTH_PLAN[0]),'Month one of the $100K plan below.'],
+    ['Money','Book '+money(30000)+' of work on the calendar for the season',money(booked),money(30000),r(booked,30000),'Scheduled or done jobs dated inside the season. A full calendar early is what makes June and July hit.'],
+    ['Money','Finish '+Math.round(MONTH_PLAN[0]/GOAL_TICKET)+' jobs',dm.length,Math.round(MONTH_PLAN[0]/GOAL_TICKET),r(dm.length,Math.round(MONTH_PLAN[0]/GOAL_TICKET)),Math.round(MONTH_PLAN[0]/GOAL_TICKET)+' jobs at $275 is month one. '+Math.ceil(SEASON_GOAL/GOAL_TICKET)+' jobs gets the season.'],
+    ['Money','Average job of '+money(GOAL_TICKET)+' or more',money(dm.length?rev/dm.length:0),money(GOAL_TICKET),r(dm.length?rev/dm.length:0,GOAL_TICKET),'Last season averaged $219. Sell the Full package first and add screens, tracks and sills as line items.'],
+    ['Money','3 jobs per work day',(wd?dm.length/wd:0).toFixed(1),3,r(wd?dm.length/wd:0,3),'Last season was 1.5. Book neighbors back to back and use the Route button.'],
+    ['Past customers','Text every past customer the spring message',+log.texted||0,past,r(+log.texted||0,past),'Every past customer with a phone. The April text blast does this in one sitting, before the season opens.','texted'],
+    ['Past customers','Rebook 40 past customers for this season',rebooked,40,r(rebooked,40),'Last season nobody booked twice. A past customer costs nothing to win.'],
+    ['Past customers','Put 25 customers on a repeat plan',plan,25,r(plan,25),'Jobs set to repeat. Each one books the next visit by itself.'],
+    ['New customers','Win 40 new customers',newC,40,r(newC,40),'Customers added this month with a booked or finished job.'],
+    ['New customers','Give 60 quotes',quoted.length,60,r(quoted.length,60),'Jobs dated this month that got past the request stage.'],
+    ['New customers','Close half of your quotes',pct(r(won,quoted.length)),'50%',r(r(won,quoted.length),0.5),'Answer every quote on day 2 and day 5. Today lists them.'],
+    ['New customers','Knock every street on the canvass list',hit,S.streets.length,r(hit,S.streets.length),'Areas tab. Start with streets where you already have a customer.'],
+    ['New customers','Hang 1,000 door hangers',+log.hangers||0,1000,r(+log.hangers||0,1000),'Five around every job you finish. Type the running count here.','hangers'],
+    ['New customers','Sign 3 commercial accounts',comm,3,r(comm,3),'Commercial customers with work booked this season. Storefronts repeat monthly.'],
+    ['Reviews and social','Reach 30 Google reviews',g?+g.reviews||0:0,30,r(g?+g.reviews||0:0,30),'You have 7. Text the review link the evening of every job. Update the count in Social.'],
+    ['Reviews and social','Post 12 times',posts,12,r(posts,12),'Three a week. Log each one in Social.'],
+    ['Reviews and social','Before and after photos on 20 jobs',dm.filter(j=>j.photos).length,20,r(dm.filter(j=>j.photos).length,20),'Tick Photos on the job. These are your posts and your ads.'],
+    ['Running it right','Phone and first name on every finished job',pct(r(full,dm.length)),'100%',dm.length?r(full,dm.length):0,'20 customers last season had no phone. No phone, no done.'],
+    ['Running it right','Every finished job paid',pct(r(paid,dm.length)),'100%',dm.length?r(paid,dm.length):0,'Mark invoices paid on the job. Unpaid ones show on Today.'],
+    ['Running it right','Second crew hired and trained',log.crew2?'Yes':'No','Yes',log.crew2?1:0,'364 jobs is too many for one crew. Two crews at two jobs a day covers it.','crew2']
+  ];
+  return {G,start,end,sEnd};
+}
+views.goals=()=>{
+  const {G,start,sEnd}=goalData();
+  const hitN=G.filter(x=>x[4]>=1).length;
+  const label=new Date(start+'T12:00').toLocaleString('en-US',{month:'long',year:'numeric'});
+  const months=MONTH_PLAN.map((t,i)=>{const m=addMonths(start,i).slice(0,7);const a=S.jobs.filter(j=>j.status==='done'&&j.date.slice(0,7)===m).reduce((s,j)=>s+(+j.amount||0),0);return {m,t,a}});
+  const done=months.reduce((s,x)=>s+x.a,0);
+  const groups=[...new Set(G.map(x=>x[0]))];
+  let n=0;
+  return `<h1>Goals</h1><p class="sub">20 goals for ${label}, the first month of the season, built to put the summer on track for ${money(SEASON_GOAL)}. Progress fills in from your jobs, customers, streets and posts.</p>
+  <div class="kpis">${kpi(hitN+' of 20','goals hit')}${kpi(money(done),'of '+money(SEASON_GOAL)+' this season')}${kpi(pct(done/SEASON_GOAL),'of the way there')}</div>
+  <div class="row" style="margin:12px 0"><label class="score">Season starts <input type="date" id="seasonStart" value="${start}"></label></div>
+  ${groups.map(gr=>`<h2>${gr}</h2><div class="tbl"><table><tr><th style="width:34px">#</th><th>Goal</th><th class="n">Now</th><th class="n">Goal</th><th style="width:22%">Progress</th></tr>
+  ${G.filter(x=>x[0]===gr).map(x=>{n++;const p=Math.max(0,Math.min(1,x[4]||0));const cls=p>=1?'good':p>=.5?'warn':'bad';
+    const now=x[6]==='crew2'?`<label class="score"><input type="checkbox" data-glog="crew2" ${x[2]==='Yes'?'checked':''}> ${x[2]}</label>`:x[6]?`<input type="number" min="0" data-glog="${x[6]}" value="${x[2]}" style="width:90px;text-align:right">`:esc(x[2]);
+    return `<tr><td class="score">${n}</td><td><b>${esc(x[1])}</b><div class="score">${esc(x[5])}</div></td><td class="n">${now}</td><td class="n">${esc(x[3])}</td><td><div class="bar"><i style="width:${p*100}%;background:var(--${cls})"></i></div></td></tr>`}).join('')}</table></div>`).join('')}
+  <h2>The ${money(SEASON_GOAL)} plan</h2>
+  <p class="sub">${Math.ceil(SEASON_GOAL/GOAL_TICKET)} jobs at a ${money(GOAL_TICKET)} average. Last season was 101 jobs at $219.</p>
+  <div class="tbl"><table><tr><th>Month</th><th class="n">Target</th><th class="n">Done</th><th style="width:30%">Progress</th></tr>
+  ${months.map(x=>{const p=Math.min(1,x.a/x.t);return `<tr><td>${new Date(x.m+'-15').toLocaleString('en-US',{month:'long',year:'numeric'})}</td><td class="n">${money(x.t)}</td><td class="n">${money(x.a)}</td><td><div class="bar"><i style="width:${p*100}%;background:var(--${p>=1?'good':p>=.5?'warn':'bad'})"></i></div></td></tr>`}).join('')}
+  <tr><td><b>Season</b></td><td class="n"><b>${money(SEASON_GOAL)}</b></td><td class="n"><b>${money(done)}</b></td><td></td></tr></table></div>`;
+};
 function payouts(st){
   const sum=k=>st.done.reduce((s,j)=>s+(+j[k]||0),0);
   return `<div class="kpis">${kpi(money(sum('declan')),'Declan')}${kpi(money(sum('ryan')),'Ryan (Mos)')}${kpi(money(sum('other')),'Helpers')}${kpi(money(sum('business')),'Business')}</div>`;
@@ -592,10 +664,14 @@ document.addEventListener('input',e=>{
   if(e.target.id==='q'){custQ=e.target.value;const pos=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(pos,pos)}
   if(e.target.id==='reviewLink'){S.settings.reviewLink=e.target.value.trim();save()}
   if(e.target.dataset.target){S.settings.targets[e.target.dataset.target]=(+e.target.value||0)/(+e.target.dataset.mult);save()}
+  if(e.target.dataset.glog&&e.target.type==='number'){S.settings.goalLog=Object.assign({},S.settings.goalLog,{[e.target.dataset.glog]:Math.max(0,+e.target.value||0)});save()}
   if(e.target.id==='rebook'){S.settings.rebookMonths=Math.max(1,+e.target.value||12);save()}
 });
 document.addEventListener('change',e=>{
   if(e.target.classList.contains('cell'))return sheetEdit(e.target);
+  if(e.target.dataset.glog&&e.target.type==='checkbox'){S.settings.goalLog=Object.assign({},S.settings.goalLog,{[e.target.dataset.glog]:e.target.checked});save();return render()}
+  if(e.target.dataset.glog&&e.target.type==='number')return render();
+  if(e.target.id==='seasonStart'&&e.target.value){S.settings.seasonStart=e.target.value;save();return render()}
   if(e.target.id==='sort'){custSort=e.target.value;render()}
   if(e.target.id==='imp'&&e.target.files[0]){e.target.files[0].text().then(t=>{const d=JSON.parse(t);if(d.customers&&d.jobs){if(!confirm('Replace every customer, job and street with this backup? Mos will see the change too.'))return;['customers','jobs','streets','posts','accounts'].forEach(k=>S[k]=d[k]||[]);save();render()}else alert('That file is not a Kleer CRM backup.')})}
 });
