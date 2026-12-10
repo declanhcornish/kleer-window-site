@@ -17,7 +17,7 @@ const DEFAULT_SETTINGS={rebookMonths:12,targets:{avgTicket:250,jobsPerDay:3,repe
 const TABLES=['customers','jobs','streets','posts','accounts','activities'];
 const API=window.KLEER_BOOKING_URL,TK='kleer-crm-token',CK='kleer-crm-cache',PK='kleer-crm-pending';
 let token=localStorage.getItem(TK)||'';
-let S=null,synced={},pending=[],pendingSettings=null,timer=null,flushing=false,loadError='';
+let fresh=false;let S=null,synced={},pending=[],pendingSettings=null,timer=null,flushing=false,loadError='';
 try{pending=JSON.parse(localStorage.getItem(PK))||[]}catch(e){}
 const blank=()=>({customers:[],jobs:[],streets:[],posts:[],accounts:[],settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS))});
 function setStatus(t){const el=document.getElementById('sync');if(el)el.textContent=t}
@@ -62,7 +62,7 @@ async function load(){
     const r=await api({type:'crm_load',token});
     if(r.expired)return signOut();
     if(!r.ok)throw new Error(r.error||'Could not load');
-    adopt(r);loadError='';setStatus(r.imported?`Pulled ${r.imported} new jobs from the Finances sheet`:'Up to date');
+    adopt(r);fresh=true;loadError='';setStatus(r.imported?`Pulled ${r.imported} new jobs from the Finances sheet`:'Up to date');
   }catch(e){loadError=e.message;setStatus('Offline: showing the last copy on this device')}
 }
 function signOut(){localStorage.removeItem(TK);localStorage.removeItem(CK);localStorage.removeItem(PK);token='';S=null;pending=[];render()}
@@ -665,9 +665,9 @@ views.blast=()=>{
   const towns=[...new Set(S.customers.map(c=>c.town).filter(Boolean))].sort();
   const busy=b.status==='queued'||b.status==='sending';
   const rec=busy&&b.recipients?b.recipients:blastAudience(b),ex=new Set(b.excluded||[]),go=rec.filter(r=>!ex.has(r.phone));
-  const lock=busy?'disabled':'';
+  const lock=busy||!fresh?'disabled':'';
   const sent=BL().filter(x=>x.status==='sent');
-  const banner=busy?`<div class="flag good"><div><b>${b.status==='queued'?'Sending now':'Texts are going out'}</b><p>Your Mac is texting ${b.recipients?b.recipients.length:go.length} ${go.length===1?'person':'people'} from Messages. This usually starts within a minute. Your Mac has to be on and awake.</p></div></div>`
+  const banner=!fresh?`<div class="flag"><div><b>Getting the latest copy...</b><p>The page unlocks in a few seconds.</p></div></div>`:busy?`<div class="flag good"><div><b>${b.status==='queued'?'Sending now':'Texts are going out'}</b><p>Your Mac is texting ${b.recipients?b.recipients.length:go.length} ${go.length===1?'person':'people'} from Messages. This usually starts within a minute. Your Mac has to be on and awake.</p></div></div>`
     :b.notice?`<div class="flag bad"><div><b>${esc(b.notice)}</b></div></div>`:'';
   const opts=b.options||[];
   return `<h1>Text Blast</h1><p class="sub">Describe the text you want and tap Generate. Choose one of the 3 versions, then tap Send Text Blast.</p>
@@ -689,7 +689,7 @@ views.blast=()=>{
     <p class="score">{name} becomes each customer's first name. {link} becomes your booking link. "Reply STOP to opt out." is added to the end. You can edit the text here.</p>
     <div id="blPrev">${blastPreview(b,go)}</div>
   </div>
-  ${busy?'':`<div class="row"><button id="blSend" ${!String(b.message||'').trim()||!go.length?'disabled':''}>Send Text Blast</button><span class="score">You get one more check before anything goes out.</span></div>`}
+  ${busy?'':`<div class="row"><button id="blSend" ${!fresh||!String(b.message||'').trim()||!go.length?'disabled':''}>Send Text Blast</button><span class="score">You get one more check before anything goes out.</span></div>`}
   <h2>Sent before</h2>${sent.length?`<div class="tbl"><table><tr><th>Sent</th><th class="n">Texts</th><th>Message</th></tr>${sent.map(x=>`<tr><td>${fmtDate(x.sentAt)}</td><td class="n">${x.sentCount||0}${x.failed?`, ${x.failed} failed`:''}${x.audience==='me'?' (test)':''}</td><td class="score">${esc(String(x.message).slice(0,140))}</td></tr>`).join('')}</table></div>`:'<div class="empty">No text blasts sent yet.</div>'}`;
 };
 /* ---------- home page: big section buttons ---------- */
