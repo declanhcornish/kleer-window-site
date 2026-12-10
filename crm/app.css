@@ -77,3 +77,6 @@ details summary{cursor:pointer}button:disabled{opacity:.4;cursor:default}
 .stip b{display:block;font-size:15px;font-variant-numeric:tabular-nums}.stip span{color:var(--mute)}
 .smonths{margin-top:12px}.smonths summary{cursor:pointer;color:var(--mute);font-size:13px}.smonths table{margin-top:6px;max-width:420px}
 @media(max-width:820px){.schart{height:170px;margin-left:46px}.sylab{left:-46px;width:40px}.sx{margin-left:46px}.sbig{font-size:32px}}
+.splitrow{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.splitrow span{color:var(--mute);font-size:13px}.splitrow b{display:block;font-size:20px;font-variant-numeric:tabular-nums;margin:2px 0 6px}.splitrow small{color:var(--mute);font-size:12px;display:block;margin-top:4px}
+@media(max-width:820px){.splitrow{grid-template-columns:1fr 1fr}}

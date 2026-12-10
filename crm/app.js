@@ -681,6 +681,8 @@ views.blast=()=>{
 };
 /* ---------- home page: big section buttons ---------- */
 const ICON={
+  pay:'<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
+  invest:'<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   home:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   goals:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
   pipeline:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/>',
@@ -693,7 +695,7 @@ const ICON={
   blast:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   settings:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>'
 };
-const SECTIONS=[['home','Today'],['goals','Goals'],['pipeline','Pipeline'],['schedule','Schedule'],['customers','Customers'],['sheet','Sheet'],['areas','Areas'],['improve','Get better'],['social','Social'],['blast','Text Blast'],['settings','Data']];
+const SECTIONS=[['home','Today'],['goals','Goals'],['pipeline','Pipeline'],['schedule','Schedule'],['customers','Customers'],['sheet','Sheet'],['areas','Areas'],['improve','Get better'],['social','Social'],['blast','Text Blast'],['pay','Pay and gas'],['invest','Invest'],['settings','Data']];
 /* ---------- Sales graph (home page): running total of finished jobs, like a payments dashboard ---------- */
 let salesRange='year';
 const SRANGES=[['30','30 days'],['90','90 days'],['year','Year'],['all','All']];
@@ -732,7 +734,7 @@ function salesCard(){
       <div class="sx"><span>${fmtDate(s.start)}</span><span>${fmtDate(s.end)}</span></div>
       <details class="smonths"><summary>See it by month</summary><table><tr><th>Month</th><th class="n">Jobs</th><th class="n">Sales</th></tr>${mrows}</table></details>`
     :`<div class="empty">No finished jobs in this range yet. Pick a longer range, or mark jobs Done in Schedule.</div>`}
-    <div class="src">Counts every job marked Done with a price, by the job date.</div></div>`;
+    ${splitStrip()}<div class="src">Counts every job marked Done with a price, by the job date.</div></div>`;
 }
 function salesHover(e){
   const box=e.target.closest('#schart');if(!box||!window._sales)return;
@@ -748,6 +750,119 @@ function salesHover(e){
 document.addEventListener('pointermove',e=>{if(e.target.closest&&e.target.closest('#schart'))salesHover(e)});
 document.addEventListener('pointerout',e=>{const b=e.target.closest&&e.target.closest('#schart');if(b&&!b.contains(e.relatedTarget))b.querySelectorAll('.scross,.sdot,.stip').forEach(x=>x.hidden=true)});
 document.addEventListener('click',e=>{const t=e.target.closest('[data-srange]');if(t){salesRange=t.dataset.srange;render()}});
+/* ---------- Pay and gas: who made what, what everyone should take home, and who owes who for gas ---------- */
+const WHO={business:'Business',declan:'Declan',ryan:'Ryan'};
+function rangeStart(){const t=today();return salesRange==='year'?t.slice(0,4)+'-01-01':salesRange==='all'?'0000-01-01':addDays(t,1-(+salesRange))}
+function payData(){
+  const st=rangeStart(),t=today();
+  const jobs=S.jobs.filter(j=>j.status==='done'&&+j.amount>0&&j.date>=st&&j.date<=t);
+  const sum=k=>jobs.reduce((s,j)=>s+(+j[k]||0),0);
+  const sales=sum('amount'),made={business:sum('business'),helpers:sum('other'),declan:sum('declan'),ryan:sum('ryan')};
+  const unsplit=Math.max(0,sales-made.business-made.helpers-made.declan-made.ryan);
+  const cut=+S.settings.targets.businessCut||0,dsh=S.settings.split?+S.settings.split.declan:0.5;
+  const busShould=sales*cut,rest=Math.max(0,sales-busShould-made.helpers);
+  const should={business:busShould,helpers:made.helpers,declan:rest*dsh,ryan:rest*(1-dsh)};
+  const gas=(S.settings.gas||[]).filter(g=>g.week>=st&&g.week<=t);
+  const work=gas.filter(g=>g.use!=='personal');
+  const gasBiz=work.filter(g=>g.by==='business').reduce((s,g)=>s+(+g.amount||0),0);
+  const owed=work.filter(g=>g.by!=='business'&&!g.back);
+  return {jobs,sales,made,unsplit,should,cut,dsh,gas,work,gasBiz,owed,gasAll:work.reduce((s,g)=>s+(+g.amount||0),0)};
+}
+function splitStrip(){
+  const p=payData();if(!p.sales)return '';
+  const rows=[['business','Business'],['helpers','Helpers'],['declan','Declan'],['ryan','Ryan']];
+  return `<div class="splitrow">${rows.map(([k,l])=>`<div><span>${l}</span><b>${money(p.made[k])}</b><div class="bar"><i style="width:${(p.made[k]/p.sales*100).toFixed(1)}%"></i></div><small>${pct(p.made[k]/p.sales)} of sales</small></div>`).join('')}</div>
+  <div class="row" style="margin:10px 0 0"><a class="btn sm" href="#pay" style="padding:4px 10px;font-size:13px">See pay and gas</a></div>`;
+}
+views.pay=()=>{
+  const p=payData(),range=SRANGES.map(([k,l])=>`<button class="sm ${salesRange===k?'':'ghost'}" data-srange="${k}">${l}</button>`).join('');
+  const rows=[['business','Business','Kept for gas, gear and growth'],['helpers','Helpers','What you paid helpers on each job'],['declan','Declan','Take-home'],['ryan','Ryan','Take-home']];
+  const diff=(a,b)=>{const d=a-b;return Math.abs(d)<1?'<span class="pill good">On target</span>':d>0?`<span class="pill warn">${money(d)} over</span>`:`<span class="pill bad">${money(-d)} short</span>`};
+  const table=`<div class="tbl"><table><tr><th>Who</th><th class="n">Made</th><th class="n">Should make</th><th>Compared to your rule</th></tr>
+    ${rows.map(([k,l,d])=>`<tr><td><b>${l}</b><div class="score">${d}</div></td><td class="n">${money(p.made[k])}</td><td class="n">${money(p.should[k])}</td><td>${k==='helpers'?'<span class="pill">Paid per job</span>':diff(p.made[k],p.should[k])}</td></tr>`).join('')}
+    <tr><td><b>Total sales</b></td><td class="n"><b>${money(p.sales)}</b></td><td class="n"><b>${money(p.sales)}</b></td><td></td></tr></table></div>
+    ${p.unsplit>=1?`<div class="flag"><div><b>${money(p.unsplit)} was never split</b><p>Some finished jobs have money not assigned to anyone. Open those jobs in Sheet and fill in the crew pay split.</p></div></div>`:''}`;
+  /* settle up */
+  const todo=[];
+  p.owed.forEach(g=>todo.push(`<div class="flag"><div><b>Business pays ${WHO[g.by]} ${money(g.amount)}</b><p>Gas for the week of ${fmtDate(g.week)}. ${WHO[g.by]} paid it personally, and work gas comes out of the business.</p><p><button class="sm ghost" data-gasback="${g.id}">Mark paid back</button></p></div></div>`));
+  const bizLeft=p.made.business-p.gasBiz-p.owed.reduce((s,g)=>s+(+g.amount||0),0);
+  /* square up pay: whoever took more than the rule pays whoever got less */
+  const bal=['business','declan','ryan'].map(k=>({k,d:p.made[k]-p.should[k]}));
+  const over=bal.filter(x=>x.d>=1).sort((a,b)=>b.d-a.d),under=bal.filter(x=>x.d<=-1).sort((a,b)=>a.d-b.d);
+  const moves=[];over.forEach(o=>{under.forEach(u=>{const amt=Math.min(o.d,-u.d);if(amt>=1){moves.push([o.k,u.k,amt]);o.d-=amt;u.d+=amt}})});
+  moves.forEach(([f,to,amt])=>todo.push(`<div class="flag ${to==='business'?'bad':''}"><div><b>${WHO[f]} pays ${WHO[to]} ${money(amt)}</b><p>${WHO[f]} took ${money(p.made[f])}, and your rule says ${money(p.should[f])}. ${to==='business'?`This puts the business back at its ${pct(p.cut)} cut.`:`This evens out the 50/50 split.`}</p></div></div>`));
+  if(moves.some(m=>m[1]==='business'))todo.push(`<div class="flag"><div><b>Going forward</b><p>Take the business cut out of every job first, pay helpers, then split what is left between Declan and Ryan.</p></div></div>`);
+  if(bizLeft<0)todo.push(`<div class="flag bad"><div><b>Gas cost more than the business kept</b><p>The business kept ${money(p.made.business)} and gas was ${money(p.gasAll)}, leaving it ${money(-bizLeft)} in the hole. Raise the business cut or your prices.</p></div></div>`);
+  const notPaid=p.gas.filter(g=>g.use==='personal');
+  const okList=[];
+  if(p.gasBiz)okList.push(`Business card paid ${money(p.gasBiz)} of work gas. That is correct, nothing to pay back.`);
+  p.work.filter(g=>g.by!=='business'&&g.back).forEach(g=>okList.push(`${WHO[g.by]} was paid back ${money(g.amount)} for the week of ${fmtDate(g.week)}.`));
+  notPaid.forEach(g=>okList.push(`${WHO[g.by]}'s ${money(g.amount)} of personal gas (week of ${fmtDate(g.week)}) is not a business cost. The business should not pay it.`));
+  const gasRows=(S.settings.gas||[]).slice().sort((a,b)=>a.week<b.week?1:-1).map(g=>`<tr><td>${fmtDate(g.week)}</td><td class="n">${money(g.amount)}</td><td>${WHO[g.by]}</td><td>${g.use==='personal'?'Personal':'Work'}</td><td>${g.by==='business'||g.use==='personal'?'':g.back?'<span class="pill good">Paid back</span>':'<span class="pill warn">Owed</span>'}</td><td><button class="sm ghost" data-gasdel="${g.id}">Delete</button></td></tr>`).join('');
+  const mon=(()=>{const d=new Date(today()+'T12:00');return addDays(today(),-((d.getDay()+6)%7))})();
+  return `<h1>Pay and gas</h1><p class="sub">What everyone made, what they should take home under your rule, and who owes who for gas.</p>
+  <div class="row">${range}</div>
+  <h2>Your rule</h2>
+  <div class="card"><div class="row" style="margin:0">Business keeps <input id="bizCut" type="number" min="0" max="100" step="1" value="${Math.round(p.cut*100)}" style="width:70px">% of every job. Helpers get what you paid them. Declan and Ryan split the rest. Declan gets <input id="dShare" type="number" min="0" max="100" step="5" value="${Math.round(p.dsh*100)}" style="width:70px">% of the rest, Ryan gets ${Math.round((1-p.dsh)*100)}%.</div></div>
+  <h2>Made vs should make</h2>${p.sales?table:'<div class="empty">No finished jobs in this range.</div>'}
+  <h2>Gas this week</h2>
+  <div class="card"><div class="row" style="margin:0">
+    <label class="score">Week of <input id="gWeek" type="date" value="${mon}"></label>
+    <label class="score">Amount $ <input id="gAmt" type="number" min="0" step="1" style="width:100px" placeholder="0"></label>
+    <label class="score">Paid by <select id="gBy"><option value="business">Business card</option><option value="declan">Declan</option><option value="ryan">Ryan</option></select></label>
+    <label class="score">For <select id="gUse"><option value="work">Work driving</option><option value="personal">Personal</option></select></label>
+    <button id="gAdd">Add gas</button></div></div>
+  <h2>What should be paid</h2>
+  ${todo.length?todo.join(''):'<div class="flag good"><div><b>Nothing is owed right now</b><p>Everyone is square under your rule.</p></div></div>'}
+  ${okList.length?`<h2>What should not be paid</h2><div class="card">${okList.map(x=>`<p style="margin:4px 0">${esc(x)}</p>`).join('')}</div>`:''}
+  ${gasRows?`<h2>Gas log</h2><div class="tbl"><table><tr><th>Week of</th><th class="n">Amount</th><th>Paid by</th><th>For</th><th></th><th></th></tr>${gasRows}</table></div>`:''}
+  <div class="src">Made comes from the crew pay split on each finished job. Gas comes from what you enter here. Work gas is a business cost, so if Declan or Ryan pays it personally, the business pays them back.</div>`;
+};
+/* ---------- Invest: money and time to put into the business ---------- */
+const INVEST_SEED=[
+  ['time','Rebook every past customer before May','0 of your 101 past customers have booked a second time. Repeat work is the cheapest money you will ever make.'],
+  ['time','Ask for a Google review after every job','You have 7 Google reviews and no review requests logged. Reviews are what new customers check first.'],
+  ['time','Take before and after photos on every job','0 finished jobs have photos. Photos feed your posts, ads and quotes.'],
+  ['time','Knock the streets left in Areas','44 of your 71 streets have not been knocked yet. Your best towns are Adrian and Tecumseh.'],
+  ['time','Get a phone number and email for every customer','22 customers have no phone and none have an email, so they cannot get your text blasts.'],
+  ['time','Pitch storefronts and offices for monthly cleanings','1 of 103 customers is commercial. Monthly accounts fill slow weeks.'],
+  ['time','Write a job checklist so helpers can run jobs','You averaged 1.5 jobs per work day. More crews is how you get to $100K.'],
+  ['money','Door hangers and yard signs','Every finished job advertises to the neighbors.'],
+  ['money','Water-fed pole system','Faster, safer exterior and second-story work without ladders.'],
+  ['money','Gear for gutters and screens','Add-ons raise your average job from $219 toward your $275 goal.'],
+  ['money','Local ads for the May launch','A small budget aimed at Adrian and Tecumseh while the schedule fills.']
+];
+function invList(){if(!S.settings.invest){S.settings.invest=INVEST_SEED.map(([k,t,w])=>({id:uid(),kind:k,title:t,why:w,cost:'',status:'idea',suggested:true}));save()}return S.settings.invest}
+views.invest=()=>{
+  const L=invList();
+  const tot=k=>L.filter(x=>x.kind===k&&x.status!=='done'&&x.status!=='skip').reduce((s,x)=>s+(+x.cost||0),0);
+  const sect=(k,head,unit)=>{const xs=L.filter(x=>x.kind===k);return `<h2>${head}</h2>${xs.length?`<div class="tbl"><table><tr><th>Investment</th><th class="n">${unit}</th><th>Status</th><th></th></tr>
+    ${xs.map(x=>`<tr><td><input class="cell" data-inv="${x.id}" data-f="title" value="${esc(x.title)}" style="width:100%;font-weight:600"><div class="score" style="padding:0 6px">${esc(x.why||'')}</div></td>
+    <td class="n"><input class="cell" data-inv="${x.id}" data-f="cost" type="number" min="0" value="${esc(x.cost)}" placeholder="Add" style="width:90px;text-align:right"></td>
+    <td><select class="cell" data-inv="${x.id}" data-f="status">${[['idea','Idea'],['plan','Planned'],['doing','Doing'],['done','Done'],['skip','Skip']].map(([v,l])=>`<option value="${v}" ${x.status===v?'selected':''}>${l}</option>`).join('')}</select></td>
+    <td><button class="sm ghost" data-invdel="${x.id}">Delete</button></td></tr>`).join('')}</table></div>`:'<div class="empty">Nothing here yet.</div>'}`};
+  return `<h1>Invest</h1><p class="sub">Where to put money and time into Kleer Window. Fill in a cost or hours, set the status, and add your own.</p>
+  <div class="kpis">${kpi(money(tot('money')),'Money planned')}${kpi((tot('time')||0)+' hrs a week','Time planned')}${kpi(L.filter(x=>x.status==='doing').length,'Doing now')}${kpi(L.filter(x=>x.status==='done').length,'Done')}</div>
+  <div class="card" style="margin-top:12px"><div class="row" style="margin:0"><select id="invKind"><option value="money">Money</option><option value="time">Time</option></select>
+  <input id="invTitle" placeholder="What to invest in" style="flex:1;min-width:200px"><input id="invWhy" placeholder="Why (optional)" style="flex:1;min-width:200px"><button id="invAdd">Add</button></div></div>
+  ${sect('money','Money','Cost $')}${sect('time','Time','Hrs a week')}
+  <div class="src">The starting list is built from your CRM: customers, jobs, reviews, photos and streets. Delete anything that does not fit.</div>`;
+};
+document.addEventListener('click',e=>{
+  const t=e.target.closest('#gAdd,[data-gasback],[data-gasdel],#invAdd,[data-invdel]');if(!t||!S)return;
+  if(t.id==='gAdd'){const a=+$('#gAmt').value;if(!(a>0)){$('#gAmt').focus();return}
+    S.settings.gas=(S.settings.gas||[]).concat({id:uid(),week:$('#gWeek').value||today(),amount:a,by:$('#gBy').value,use:$('#gUse').value,back:false});save();return render()}
+  if(t.dataset.gasback){S.settings.gas=S.settings.gas.map(g=>g.id===t.dataset.gasback?{...g,back:true}:g);save();return render()}
+  if(t.dataset.gasdel){if(!confirm('Delete this gas entry?'))return;S.settings.gas=S.settings.gas.filter(g=>g.id!==t.dataset.gasdel);save();return render()}
+  if(t.id==='invAdd'){const ti=$('#invTitle').value.trim();if(!ti)return $('#invTitle').focus();S.settings.invest=invList().concat({id:uid(),kind:$('#invKind').value,title:ti,why:$('#invWhy').value.trim(),cost:'',status:'idea'});save();return render()}
+  if(t.dataset.invdel){if(!confirm('Delete this investment?'))return;S.settings.invest=invList().filter(x=>x.id!==t.dataset.invdel);save();return render()}
+});
+document.addEventListener('change',e=>{
+  const el=e.target;if(!S)return;
+  if(el.dataset&&el.dataset.inv){e.stopPropagation();S.settings.invest=invList().map(x=>x.id===el.dataset.inv?{...x,[el.dataset.f]:el.dataset.f==='cost'?(el.value===''?'':Math.max(0,+el.value)):el.value}:x);save();return render()}
+  if(el.id==='bizCut'){S.settings.targets=Object.assign({},S.settings.targets,{businessCut:Math.min(100,Math.max(0,+el.value||0))/100});save();return render()}
+  if(el.id==='dShare'){S.settings.split=Object.assign({},S.settings.split,{declan:Math.min(100,Math.max(0,+el.value||0))/100});save();return render()}
+},true);
 views.menu=()=>{
   const st=stats(),t=today();
   const due=S.activities.filter(a=>a.kind==='task'&&!a.done&&a.due&&a.due<=t).length;
@@ -768,6 +883,8 @@ views.menu=()=>{
     improve:`Average job ${money(st.avg)}`,
     social:`${g?+g.reviews||0:0} Google reviews`,
     blast:(()=>{const b=curBlast(false);return b?(b.status==='ready'?'Ready for Claude to send':'Draft in progress'):'Text every customer at once'})(),
+    pay:(()=>{const p=payData();const o=p.owed.reduce((a,g)=>a+(+g.amount||0),0);return o?`Business owes ${money(o)} for gas`:`Business kept ${money(p.made.business)}`})(),
+    invest:(()=>{const L=S.settings.invest;return L?`${L.filter(x=>x.status==='doing').length} in progress, ${L.filter(x=>x.status==='idea'||x.status==='plan').length} to do`:'Money and time to put in'})(),
     settings:'Backup, export, targets'
   };
   return `<h1>Kleer CRM</h1><p class="sub">Pick where you want to go. Tap Kleer CRM at the top to come back here.</p>
