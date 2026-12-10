@@ -694,6 +694,60 @@ const ICON={
   settings:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>'
 };
 const SECTIONS=[['home','Today'],['goals','Goals'],['pipeline','Pipeline'],['schedule','Schedule'],['customers','Customers'],['sheet','Sheet'],['areas','Areas'],['improve','Get better'],['social','Social'],['blast','Text Blast'],['settings','Data']];
+/* ---------- Sales graph (home page): running total of finished jobs, like a payments dashboard ---------- */
+let salesRange='year';
+const SRANGES=[['30','30 days'],['90','90 days'],['year','Year'],['all','All']];
+function salesData(){
+  const t=today();
+  const paid=S.jobs.filter(j=>j.status==='done'&&+j.amount>0&&j.date&&j.date<=t).sort((a,b)=>a.date<b.date?-1:1);
+  let start=salesRange==='year'?t.slice(0,4)+'-01-01':salesRange==='all'?(paid.length?paid[0].date:t):addDays(t,1-(+salesRange));
+  const inR=paid.filter(j=>j.date>=start);
+  const byDay={};inR.forEach(j=>byDay[j.date]=(byDay[j.date]||0)+(+j.amount));
+  const cnt={};inR.forEach(j=>cnt[j.date]=(cnt[j.date]||0)+1);
+  const n=Math.max(2,days(start,t)+1),pts=[];let run=0;
+  for(let i=0;i<n;i++){const d=addDays(start,i);run+=byDay[d]||0;pts.push({d,day:byDay[d]||0,jobs:cnt[d]||0,cum:run})}
+  const months={};inR.forEach(j=>{const m=j.date.slice(0,7);months[m]=months[m]||{total:0,jobs:0};months[m].total+=+j.amount;months[m].jobs++});
+  return {start,end:t,pts,total:run,jobs:inR.length,months};
+}
+function niceMax(v){if(v<=0)return 100;const p=Math.pow(10,Math.floor(Math.log10(v))),f=v/p;return (f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p}
+function salesCard(){
+  const s=salesData(),W=1000,H=240,top=Math.max(niceMax(s.total),100),n=s.pts.length;
+  window._sales=s;
+  const X=i=>i/(n-1)*W,Y=v=>H-v/top*H;
+  const line=s.pts.map((p,i)=>`${i?'L':'M'}${X(i).toFixed(1)},${Y(p.cum).toFixed(1)}`).join('');
+  const area=`${line}L${W},${H}L0,${H}Z`;
+  const grid=[0.25,0.5,0.75,1].map(f=>`<line x1="0" x2="${W}" y1="${(H-f*H).toFixed(1)}" y2="${(H-f*H).toFixed(1)}" class="sgl"/>`).join('');
+  const ylab=[1,0.5].map(f=>`<span style="top:${(1-f)*100}%">${money(top*f)}</span>`).join('');
+  const range=SRANGES.map(([k,l])=>`<button class="sm ${salesRange===k?'':'ghost'}" data-srange="${k}">${l}</button>`).join('');
+  const mrows=Object.keys(s.months).sort().map(m=>`<tr><td>${new Date(m+'-15T12:00').toLocaleString('en-US',{month:'long',year:'numeric'})}</td><td class="n">${s.months[m].jobs}</td><td class="n">${money(s.months[m].total)}</td></tr>`).join('');
+  return `<div class="card sales">
+    <div class="shead"><div><div class="slabel">Sales</div><div class="sbig">${money(s.total)}</div>
+    <div class="score">${s.jobs} finished job${s.jobs===1?'':'s'}, ${fmtDate(s.start)} to ${fmtDate(s.end)}</div></div>
+    <div class="row srange">${range}</div></div>
+    ${s.jobs?`<div class="schart" id="schart"><div class="sylab">${ylab}</div>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Running total of sales">
+        <defs><linearGradient id="sfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#7cc4ff" stop-opacity=".28"/><stop offset="1" stop-color="#7cc4ff" stop-opacity="0"/></linearGradient></defs>
+        ${grid}<path d="${area}" fill="url(#sfill)"/><path d="${line}" class="sline"/></svg>
+      <i class="scross" hidden></i><i class="sdot" hidden></i><div class="stip" hidden><b></b><span></span></div></div>
+      <div class="sx"><span>${fmtDate(s.start)}</span><span>${fmtDate(s.end)}</span></div>
+      <details class="smonths"><summary>See it by month</summary><table><tr><th>Month</th><th class="n">Jobs</th><th class="n">Sales</th></tr>${mrows}</table></details>`
+    :`<div class="empty">No finished jobs in this range yet. Pick a longer range, or mark jobs Done in Schedule.</div>`}
+    <div class="src">Counts every job marked Done with a price, by the job date.</div></div>`;
+}
+function salesHover(e){
+  const box=e.target.closest('#schart');if(!box||!window._sales)return;
+  const r=box.getBoundingClientRect(),s=window._sales,n=s.pts.length;
+  const fx=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),i=Math.round(fx*(n-1)),p=s.pts[i];
+  const top=Math.max(niceMax(s.total),100),x=i/(n-1)*r.width,y=r.height-p.cum/top*r.height;
+  const cr=box.querySelector('.scross'),dot=box.querySelector('.sdot'),tip=box.querySelector('.stip');
+  cr.hidden=dot.hidden=tip.hidden=false;cr.style.left=x+'px';dot.style.left=x+'px';dot.style.top=y+'px';
+  tip.querySelector('b').textContent=money(p.cum);
+  tip.querySelector('span').textContent=fmtDate(p.d)+(p.day?`, +${money(p.day)} from ${p.jobs} job${p.jobs===1?'':'s'}`:'');
+  const tw=tip.offsetWidth;tip.style.left=Math.min(Math.max(0,x-tw/2),r.width-tw)+'px';
+}
+document.addEventListener('pointermove',e=>{if(e.target.closest&&e.target.closest('#schart'))salesHover(e)});
+document.addEventListener('pointerout',e=>{const b=e.target.closest&&e.target.closest('#schart');if(b&&!b.contains(e.relatedTarget))b.querySelectorAll('.scross,.sdot,.stip').forEach(x=>x.hidden=true)});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-srange]');if(t){salesRange=t.dataset.srange;render()}});
 views.menu=()=>{
   const st=stats(),t=today();
   const due=S.activities.filter(a=>a.kind==='task'&&!a.done&&a.due&&a.due<=t).length;
@@ -717,7 +771,7 @@ views.menu=()=>{
     settings:'Backup, export, targets'
   };
   return `<h1>Kleer CRM</h1><p class="sub">Pick where you want to go. Tap Kleer CRM at the top to come back here.</p>
-  <div class="tiles">${SECTIONS.map(([k,l])=>`<a class="tile" href="#${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg><b>${l}</b><span>${esc(sub[k])}</span></a>`).join('')}</div>`;
+  ${salesCard()}<div class="tiles">${SECTIONS.map(([k,l])=>`<a class="tile" href="#${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg><b>${l}</b><span>${esc(sub[k])}</span></a>`).join('')}</div>`;
 };
 views.signin=()=>`<div class="card" style="max-width:420px;margin:60px auto"><h1>Sign in</h1><p class="sub">Enter your email. If it has access, a sign-in link arrives in a minute. Check Trash and Spam if you do not see it.</p>
   <form id="signin" class="row"><input type="email" id="email" placeholder="you@gmail.com" required style="flex:1"><button>Email me a link</button></form><p class="score" id="signinMsg"></p></div>`;

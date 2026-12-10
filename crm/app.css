@@ -61,3 +61,19 @@ details summary{cursor:pointer;margin:4px 0}
 .bubbles{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
 .bubble{background:#0f3d6e;border-radius:16px;padding:10px 14px}.bubble p{margin:4px 0 0;white-space:normal}
 details summary{cursor:pointer}button:disabled{opacity:.4;cursor:default}
+.sales{padding:20px 20px 14px;margin-bottom:18px}
+.shead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.slabel{color:var(--mute);font-size:14px}.sbig{font-size:38px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.15}
+.srange{margin:0}
+.schart{position:relative;height:220px;margin-left:56px;touch-action:pan-y;cursor:crosshair}
+.schart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.sgl{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+.sline{fill:none;stroke:var(--accent);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.sylab{position:absolute;left:-56px;top:0;bottom:0;width:50px}.sylab span{position:absolute;right:0;transform:translateY(-50%);font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.sx{display:flex;justify-content:space-between;margin:6px 0 0 56px;font-size:12px;color:var(--mute)}
+.scross{position:absolute;top:0;bottom:0;width:1px;background:var(--mute);opacity:.6;pointer-events:none}
+.sdot{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--panel);pointer-events:none}
+.stip{position:absolute;top:4px;background:#0f1012;border:1px solid var(--line);border-radius:8px;padding:6px 10px;white-space:nowrap;pointer-events:none;font-size:13px}
+.stip b{display:block;font-size:15px;font-variant-numeric:tabular-nums}.stip span{color:var(--mute)}
+.smonths{margin-top:12px}.smonths summary{cursor:pointer;color:var(--mute);font-size:13px}.smonths table{margin-top:6px;max-width:420px}
+@media(max-width:820px){.schart{height:170px;margin-left:46px}.sylab{left:-46px;width:40px}.sx{margin-left:46px}.sbig{font-size:32px}}
