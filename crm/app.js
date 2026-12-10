@@ -681,6 +681,7 @@ views.blast=()=>{
 };
 /* ---------- home page: big section buttons ---------- */
 const ICON={
+  team:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
   pay:'<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
   invest:'<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   home:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
@@ -695,7 +696,7 @@ const ICON={
   blast:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   settings:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>'
 };
-const SECTIONS=[['home','Today'],['goals','Goals'],['pipeline','Pipeline'],['schedule','Schedule'],['customers','Customers'],['sheet','Sheet'],['areas','Areas'],['improve','Get better'],['social','Social'],['blast','Text Blast'],['pay','Pay and gas'],['invest','Invest'],['settings','Data']];
+const SECTIONS=[['home','Today'],['goals','Goals'],['pipeline','Pipeline'],['schedule','Schedule'],['customers','Customers'],['sheet','Sheet'],['areas','Areas'],['improve','Get better'],['social','Social'],['blast','Text Blast'],['pay','Pay and gas'],['invest','Invest'],['team','Team'],['settings','Data']];
 /* ---------- Sales graph (home page): running total of finished jobs, like a payments dashboard ---------- */
 let salesRange='year';
 const SRANGES=[['30','30 days'],['90','90 days'],['year','Year'],['all','All']];
@@ -804,6 +805,7 @@ views.pay=()=>{
   <div class="row">${range}</div>
   <h2>Your rule</h2>
   <div class="card"><div class="row" style="margin:0">Business keeps <input id="bizCut" type="number" min="0" max="100" step="1" value="${Math.round(p.cut*100)}" style="width:70px">% of every job. Helpers get what you paid them. Declan and Ryan split the rest. Declan gets <input id="dShare" type="number" min="0" max="100" step="5" value="${Math.round(p.dsh*100)}" style="width:70px">% of the rest, Ryan gets ${Math.round((1-p.dsh)*100)}%.</div></div>
+  ${whatIfCard()}
   <h2>Made vs should make</h2>${p.sales?table:'<div class="empty">No finished jobs in this range.</div>'}
   <h2>Gas this week</h2>
   <div class="card"><div class="row" style="margin:0">
@@ -863,6 +865,58 @@ document.addEventListener('change',e=>{
   if(el.id==='bizCut'){S.settings.targets=Object.assign({},S.settings.targets,{businessCut:Math.min(100,Math.max(0,+el.value||0))/100});save();return render()}
   if(el.id==='dShare'){S.settings.split=Object.assign({},S.settings.split,{declan:Math.min(100,Math.max(0,+el.value||0))/100});save();return render()}
 },true);
+/* ---------- What if: split a made-up sales number by your rule ---------- */
+function whatIfOut(){
+  const w=S.settings.whatIf||{},sales=+w.sales||0,hp=(+w.helpers||0)/100;
+  const cut=+S.settings.targets.businessCut||0,dsh=S.settings.split?+S.settings.split.declan:0.5;
+  const biz=sales*cut,help=sales*hp,rest=Math.max(0,sales-biz-help);
+  const out=[['Business',biz],['Helpers',help],['Declan',rest*dsh],['Ryan',rest*(1-dsh)]];
+  return `<div class="kpis">${out.map(([l,v])=>kpi(money(v),`${l}, ${sales?pct(v/sales):'0%'}`)).join('')}</div>
+  <p class="score" style="margin:10px 0 0">Over a 26-week season (May to October), that is about <b>${money(rest*dsh/26)}</b> a week for Declan, <b>${money(rest*(1-dsh)/26)}</b> for Ryan, and <b>${money(help/26)}</b> a week for all helpers together.</p>`;
+}
+function whatIfCard(){
+  const p=payData();
+  if(!S.settings.whatIf){S.settings.whatIf={sales:250000,helpers:p.sales?Math.round(p.made.helpers/p.sales*100):0}}
+  const w=S.settings.whatIf;
+  return `<h2>What if</h2><div class="card"><div class="row">
+    <label class="score">If we make $ <input id="wiSales" type="number" min="0" step="1000" value="${esc(w.sales)}" style="width:140px"></label>
+    <label class="score">and helpers get <input id="wiHelp" type="number" min="0" max="100" step="1" value="${esc(w.helpers)}" style="width:70px">% of sales</label></div>
+    <div id="wiOut">${whatIfOut()}</div>
+    <div class="src">Uses your rule above: business ${pct(+S.settings.targets.businessCut||0)}, then Declan and Ryan split what is left after helpers. Helpers got ${p.sales?pct(p.made.helpers/p.sales):'0%'} of sales in the range picked above.</div></div>`;
+}
+document.addEventListener('input',e=>{
+  if(!S||(e.target.id!=='wiSales'&&e.target.id!=='wiHelp'))return;
+  S.settings.whatIf=Object.assign({},S.settings.whatIf,{[e.target.id==='wiSales'?'sales':'helpers']:Math.max(0,+e.target.value||0)});
+  save();const o=$('#wiOut');if(o)o.innerHTML=whatIfOut();
+});
+/* ---------- Team: employees, contact info and what they do ---------- */
+function teamList(){if(!S.settings.team){S.settings.team=[{id:uid(),name:'Ryan Mossburg',nick:'Mos',role:'Partner, crew lead',phone:'',email:'',pay:'50% of profit',start:'',status:'active',notes:''}];save()}return S.settings.team}
+function teamDialog(id){
+  const L=teamList(),m=id?L.find(x=>x.id===id):{name:'',nick:'',role:'',phone:'',email:'',pay:'',start:'',status:'active',notes:''};
+  openDlg(`<h1 style="font-size:20px">${id?'Edit '+esc(m.name||'employee'):'Add an employee'}</h1>
+    <div class="grid2">${field('name','Full name',m.name)}${field('nick','Goes by',m.nick)}</div>
+    ${field('role','Their job (window cleaner, crew lead, sales, social media)',m.role)}
+    <div class="grid2">${field('phone','Phone',m.phone,'tel')}${field('email','Email',m.email,'email')}</div>
+    <div class="grid2">${field('pay','Pay (per hour, per job, or share)',m.pay)}${field('start','Start date',m.start,'date')}</div>
+    <label>Status<select name="status"><option value="active" ${m.status!=='inactive'?'selected':''}>Active</option><option value="inactive" ${m.status==='inactive'?'selected':''}>Not working right now</option></select></label>
+    <label>Notes<textarea name="notes" rows="2">${esc(m.notes)}</textarea></label>
+    ${id?`<label style="flex-direction:row;display:flex;gap:8px;align-items:center"><input type="checkbox" name="remove"> Remove this person from the team</label>`:''}`,
+  v=>{const rec={name:(v.name||'').trim(),nick:(v.nick||'').trim(),role:(v.role||'').trim(),phone:(v.phone||'').trim(),email:(v.email||'').trim(),pay:(v.pay||'').trim(),start:v.start||'',status:v.status,notes:v.notes||''};
+    if(id&&v.remove)S.settings.team=L.filter(x=>x.id!==id);
+    else if(id)S.settings.team=L.map(x=>x.id===id?{...x,...rec}:x);
+    else if(rec.name)S.settings.team=L.concat({id:uid(),...rec});});
+}
+views.team=()=>{
+  const L=teamList(),act=L.filter(x=>x.status!=='inactive'),off=L.filter(x=>x.status==='inactive');
+  const card=m=>`<div class="card tcard"><div class="row" style="justify-content:space-between;margin:0 0 6px"><div><b style="font-size:17px">${esc(m.name||'No name')}</b>${m.nick?` <span class="score">"${esc(m.nick)}"</span>`:''}<div class="score">${esc(m.role||'No job listed yet')}</div></div><button class="sm ghost" data-team="${m.id}">Edit</button></div>
+    <div class="tinfo">${m.phone?`<a href="tel:${esc(m.phone.replace(/[^\d+]/g,''))}">${esc(m.phone)}</a>`:'<span class="score">No phone</span>'}${m.email?`<a href="mailto:${esc(m.email)}">${esc(m.email)}</a>`:'<span class="score">No email</span>'}
+    ${m.pay?`<span>Pay: ${esc(m.pay)}</span>`:''}${m.start?`<span>Since ${fmtDate(m.start)}</span>`:''}</div>${m.notes?`<p class="score" style="margin:8px 0 0">${esc(m.notes)}</p>`:''}</div>`;
+  return `<h1>Team</h1><p class="sub">Everyone who works for Kleer Window, how to reach them, and what they do.</p>
+  <div class="row"><button id="teamAdd">Add an employee</button><span class="score">${act.length} active${off.length?`, ${off.length} not working right now`:''}</span></div>
+  <div class="tgrid">${act.map(card).join('')||'<div class="empty">No one on the team yet.</div>'}</div>
+  ${off.length?`<h2>Not working right now</h2><div class="tgrid">${off.map(card).join('')}</div>`:''}`;
+};
+document.addEventListener('click',e=>{const t=e.target.closest('#teamAdd,[data-team]');if(!t||!S||t.closest('dialog'))return;teamDialog(t.dataset.team||null)});
 views.menu=()=>{
   const st=stats(),t=today();
   const due=S.activities.filter(a=>a.kind==='task'&&!a.done&&a.due&&a.due<=t).length;
@@ -885,6 +939,7 @@ views.menu=()=>{
     blast:(()=>{const b=curBlast(false);return b?(b.status==='ready'?'Ready for Claude to send':'Draft in progress'):'Text every customer at once'})(),
     pay:(()=>{const p=payData();const o=p.owed.reduce((a,g)=>a+(+g.amount||0),0);return o?`Business owes ${money(o)} for gas`:`Business kept ${money(p.made.business)}`})(),
     invest:(()=>{const L=S.settings.invest;return L?`${L.filter(x=>x.status==='doing').length} in progress, ${L.filter(x=>x.status==='idea'||x.status==='plan').length} to do`:'Money and time to put in'})(),
+    team:(()=>{const L=S.settings.team;const n=L?L.filter(x=>x.status!=='inactive').length:1;return `${n} on the team`})(),
     settings:'Backup, export, targets'
   };
   return `<h1>Kleer CRM</h1><p class="sub">Pick where you want to go. Tap Kleer CRM at the top to come back here.</p>
