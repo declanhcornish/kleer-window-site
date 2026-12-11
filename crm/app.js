@@ -712,18 +712,21 @@ const ICON={
 const SECTIONS=[['home','Today'],['goals','Goals'],['pipeline','Pipeline'],['schedule','Schedule'],['customers','Customers'],['sheet','Sheet'],['areas','Areas'],['improve','Get better'],['social','Social'],['blast','Text Blast'],['pay','Pay and gas'],['invest','Invest'],['team','Team'],['settings','Data']];
 /* ---------- Sales graph (home page): running total of finished jobs, like a payments dashboard ---------- */
 let salesRange='year';
-const SRANGES=[['30','30 days'],['90','90 days'],['year','Year'],['all','All']];
+const SRANGES=[['30','30 days'],['90','90 days'],['summer','Summer'],['year','Year'],['all','All']];
+// Summer = May 1 to Sep 30 of this year once May has started, otherwise last year's.
+function summerYear(){const t=today();return +t.slice(0,4)-(+t.slice(5,7)<5?1:0)}
+function rangeEnd(){const t=today();if(salesRange!=='summer')return t;const e=summerYear()+'-09-30';return e<t?e:t}
 function salesData(){
   const t=today();
   const paid=S.jobs.filter(j=>j.status==='done'&&+j.amount>0&&j.date&&j.date<=t).sort((a,b)=>a.date<b.date?-1:1);
-  let start=salesRange==='year'?t.slice(0,4)+'-01-01':salesRange==='all'?(paid.length?paid[0].date:t):addDays(t,1-(+salesRange));
-  const inR=paid.filter(j=>j.date>=start);
+  const end=rangeEnd();let start=salesRange==='all'?(paid.length?paid[0].date:t):rangeStart();
+  const inR=paid.filter(j=>j.date>=start&&j.date<=end);
   const byDay={};inR.forEach(j=>byDay[j.date]=(byDay[j.date]||0)+(+j.amount));
   const cnt={};inR.forEach(j=>cnt[j.date]=(cnt[j.date]||0)+1);
-  const n=Math.max(2,days(start,t)+1),pts=[];let run=0;
+  const n=Math.max(2,days(start,end)+1),pts=[];let run=0;
   for(let i=0;i<n;i++){const d=addDays(start,i);run+=byDay[d]||0;pts.push({d,day:byDay[d]||0,jobs:cnt[d]||0,cum:run})}
   const months={};inR.forEach(j=>{const m=j.date.slice(0,7);months[m]=months[m]||{total:0,jobs:0};months[m].total+=+j.amount;months[m].jobs++});
-  return {start,end:t,pts,total:run,jobs:inR.length,months};
+  return {start,end,pts,total:run,jobs:inR.length,months};
 }
 function niceMax(v){if(v<=0)return 100;const p=Math.pow(10,Math.floor(Math.log10(v))),f=v/p;return (f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p}
 function salesCard(){
@@ -735,17 +738,25 @@ function salesCard(){
   const grid=[0.25,0.5,0.75,1].map(f=>`<line x1="0" x2="${W}" y1="${(H-f*H).toFixed(1)}" y2="${(H-f*H).toFixed(1)}" class="sgl"/>`).join('');
   const ylab=[1,0.5].map(f=>`<span style="top:${(1-f)*100}%">${money(top*f)}</span>`).join('');
   const range=SRANGES.map(([k,l])=>`<button class="sm ${salesRange===k?'':'ghost'}" data-srange="${k}">${l}</button>`).join('');
+  // Month sections: a divider where each month starts, and the month's sales under it.
+  const bands=[];s.pts.forEach((p,i)=>{const m=p.d.slice(0,7);if(!bands.length||bands[bands.length-1].m!==m)bands.push({m,a:i,b:i});else bands[bands.length-1].b=i});
+  const showBands=bands.length>1&&bands.length<=14;
+  const mlines=showBands?bands.slice(1).map(b=>`<line x1="${X(b.a).toFixed(1)}" x2="${X(b.a).toFixed(1)}" y1="0" y2="${H}" class="sml"/>`).join(''):'';
+  const best=Math.max(0,...bands.map(b=>(s.months[b.m]||{}).total||0));
+  const mlabs=showBands?`<div class="smx">${bands.map(b=>{const l=X(b.a)/W*100,w=Math.max(0,(X(Math.min(b.b+1,n-1))-X(b.a))/W*100),v=(s.months[b.m]||{}).total||0;
+    const sh=v>=1000?'$'+(v/1000).toFixed(v>=10000?0:1).replace(/\.0$/,'')+'k':money(v);
+    return `<div class="smb${v&&v===best?' best':''}" style="left:${l.toFixed(2)}%;width:${w.toFixed(2)}%" title="${new Date(b.m+'-15T12:00').toLocaleString('en-US',{month:'long',year:'numeric'})}: ${money(v)}"><span>${w>=4?new Date(b.m+'-15T12:00').toLocaleString('en-US',{month:'short'}):''}</span><b>${w>=4?(w>=14?money(v):sh):''}</b></div>`}).join('')}</div>`:'';
   const mrows=Object.keys(s.months).sort().map(m=>`<tr><td>${new Date(m+'-15T12:00').toLocaleString('en-US',{month:'long',year:'numeric'})}</td><td class="n">${s.months[m].jobs}</td><td class="n">${money(s.months[m].total)}</td></tr>`).join('');
   return `<div class="card sales">
-    <div class="shead"><div><div class="slabel">Sales</div><div class="sbig">${money(s.total)}</div>
+    <div class="shead"><div><div class="slabel">${salesRange==='summer'?'Summer '+summerYear()+' sales (May to Sep)':'Sales'}</div><div class="sbig">${money(s.total)}</div>
     <div class="score">${s.jobs} finished job${s.jobs===1?'':'s'}, ${fmtDate(s.start)} to ${fmtDate(s.end)}</div></div>
     <div class="row srange">${range}</div></div>
     ${s.jobs?`<div class="schart" id="schart"><div class="sylab">${ylab}</div>
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Running total of sales">
         <defs><linearGradient id="sfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#7cc4ff" stop-opacity=".28"/><stop offset="1" stop-color="#7cc4ff" stop-opacity="0"/></linearGradient></defs>
-        ${grid}<path d="${area}" fill="url(#sfill)"/><path d="${line}" class="sline"/></svg>
+        ${grid}${mlines}<path d="${area}" fill="url(#sfill)"/><path d="${line}" class="sline"/></svg>
       <i class="scross" hidden></i><i class="sdot" hidden></i><div class="stip" hidden><b></b><span></span></div></div>
-      <div class="sx"><span>${fmtDate(s.start)}</span><span>${fmtDate(s.end)}</span></div>
+      ${mlabs||`<div class="sx"><span>${fmtDate(s.start)}</span><span>${fmtDate(s.end)}</span></div>`}
       <details class="smonths"><summary>See it by month</summary><table><tr><th>Month</th><th class="n">Jobs</th><th class="n">Sales</th></tr>${mrows}</table></details>`
     :`<div class="empty">No finished jobs in this range yet. Pick a longer range, or mark jobs Done in Schedule.</div>`}
     ${splitStrip()}<div class="src">Counts every job marked Done with a price, by the job date.</div></div>`;
@@ -766,9 +777,9 @@ document.addEventListener('pointerout',e=>{const b=e.target.closest&&e.target.cl
 document.addEventListener('click',e=>{const t=e.target.closest('[data-srange]');if(t){salesRange=t.dataset.srange;render()}});
 /* ---------- Pay and gas: who made what, what everyone should take home, and who owes who for gas ---------- */
 const WHO={business:'Business',declan:'Declan',ryan:'Ryan'};
-function rangeStart(){const t=today();return salesRange==='year'?t.slice(0,4)+'-01-01':salesRange==='all'?'0000-01-01':addDays(t,1-(+salesRange))}
+function rangeStart(){const t=today();return salesRange==='summer'?summerYear()+'-05-01':salesRange==='year'?t.slice(0,4)+'-01-01':salesRange==='all'?'0000-01-01':addDays(t,1-(+salesRange))}
 function payData(){
-  const st=rangeStart(),t=today();
+  const st=rangeStart(),t=rangeEnd();
   const jobs=S.jobs.filter(j=>j.status==='done'&&+j.amount>0&&j.date>=st&&j.date<=t);
   const sum=k=>jobs.reduce((s,j)=>s+(+j[k]||0),0);
   const sales=sum('amount'),made={business:sum('business'),helpers:sum('other'),declan:sum('declan'),ryan:sum('ryan')};
