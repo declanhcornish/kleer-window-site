@@ -958,8 +958,11 @@ views.menu=()=>{
   return `<h1>Kleer CRM</h1><p class="sub">Pick where you want to go. Tap Kleer CRM at the top to come back here.</p>
   ${salesCard()}<div class="tiles">${SECTIONS.map(([k,l])=>`<a class="tile" href="#${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg><b>${l}</b><span>${esc(sub[k])}</span></a>`).join('')}</div>`;
 };
-views.signin=()=>`<div class="card" style="max-width:420px;margin:60px auto"><h1>Sign in</h1><p class="sub">Enter your email. If it has access, a sign-in link arrives in a minute. Check Trash and Spam if you do not see it.</p>
-  <form id="signin" class="row"><input type="email" id="email" placeholder="you@gmail.com" required style="flex:1"><button>Email me a link</button></form><p class="score" id="signinMsg"></p></div>`;
+views.signin=()=>`<div class="card" style="max-width:420px;margin:60px auto"><h1>Sign in</h1><p class="sub">Sign in with the Kleer CRM username and your password.</p>
+  <form id="signinPw" style="display:grid;gap:10px"><input id="user" type="email" placeholder="Username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+  <input type="password" id="pass" placeholder="Password" autocomplete="current-password" required><button>Sign in</button></form><p class="score" id="signinPwMsg"></p>
+  <details style="margin-top:14px"><summary class="score">Or get a sign-in link by email</summary>
+  <form id="signin" class="row" style="margin-top:8px"><input type="email" id="email" placeholder="you@gmail.com" required style="flex:1"><button>Email me a link</button></form><p class="score" id="signinMsg"></p></details></div>`;
 views.loading=()=>`<div class="empty" style="margin-top:60px">${loadError?esc('Could not load: '+loadError):'Loading your customers...'}</div>`;
 function render(){
   const here=$('#here');
@@ -1030,6 +1033,13 @@ document.addEventListener('change',e=>{
   if(e.target.id==='imp'&&e.target.files[0]){e.target.files[0].text().then(t=>{const d=JSON.parse(t);if(d.customers&&d.jobs){if(!confirm('Replace every customer, job and street with this backup? Mos will see the change too.'))return;['customers','jobs','streets','posts','accounts'].forEach(k=>S[k]=d[k]||[]);save();render()}else alert('That file is not a Kleer CRM backup.')})}
 });
 document.addEventListener('submit',e=>{
+  if(e.target.id==='signinPw'){e.preventDefault();
+    const msg=$('#signinPwMsg'),btn=e.target.querySelector('button');msg.textContent='Signing in...';btn.disabled=true;
+    api({type:'crm_password',username:$('#user').value.trim(),password:$('#pass').value}).then(r=>{
+      if(r.ok&&r.token){localStorage.setItem(TK,r.token);location.hash='#menu';location.reload();return}
+      msg.textContent=r.error||'Could not sign in.';btn.disabled=false;$('#pass').value='';$('#pass').focus();
+    }).catch(()=>{msg.textContent='Could not reach the server. Try again.';btn.disabled=false});
+    return}
   if(e.target.id!=='signin')return;e.preventDefault();
   const msg=$('#signinMsg');msg.textContent='Sending...';
   api({type:'crm_login',email:$('#email').value.trim()}).then(r=>{msg.textContent=r.ok?'If that email has access, the link is on its way.':(r.error||'Could not send.')}).catch(()=>{msg.textContent='Could not reach the server. Try again.'});
