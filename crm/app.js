@@ -581,18 +581,26 @@ views.pipeline=()=>{
 
 /* ---------- Schedule ---------- */
 let weekOff=0;
+const clock=t=>{const m=/^(\d{1,2}):(\d{2})/.exec(t||'');return m?`${(+m[1]%12)||12}:${m[2]} ${+m[1]<12?'AM':'PM'}`:''};
+const comingUp=()=>S.jobs.filter(j=>j.status==='scheduled'&&j.date>=today()).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')));
+function comingUpCard(){
+  const L=comingUp();
+  return `<h2>Coming up</h2>${L.length?`<div class="tbl"><table><tr><th>Date</th><th>Time</th><th>Customer</th><th>Address</th><th>Package</th></tr>${L.slice(0,30).map(j=>{const c=custOf(j);return `<tr class="click" data-job="${j.id}"><td>${fmtDate(j.date)}</td><td style="white-space:nowrap">${esc(clock(j.time)||'no time')}</td><td>${esc(c.name||'No name')}</td><td>${mapLink(c,[c.address,c.town].filter(Boolean).join(', '))}</td><td>${esc(j.pkg||'')}</td></tr>`}).join('')}</table></div>`:'<div class="empty">Nothing booked yet. Online bookings show up here on their own.</div>'}`;
+}
 views.schedule=()=>{
   const now=new Date(today()+'T12:00');const mon=new Date(now);mon.setDate(now.getDate()-((now.getDay()+6)%7)+weekOff*7);
   const dates=[...Array(7)].map((_,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);return d.toISOString().slice(0,10)});
   const crews=[...new Set(S.jobs.map(j=>j.crew).filter(Boolean))];
   return `<h1>Schedule</h1><p class="sub">Week of ${fmtDate(dates[0])}. Tap Route to open that day's stops in Google Maps, in time order.</p>
+  ${comingUpCard()}
+  <h2>By week</h2>
   <div class="row"><button class="sm ghost" data-week="-1">Previous week</button><button class="sm ghost" data-week="0">This week</button><button class="sm ghost" data-week="1">Next week</button>${crews.length?`<span class="score">Crews: ${crews.map(esc).join(', ')}</span>`:''}</div>
   <div class="week">${dates.map(d=>{
     const js=S.jobs.filter(j=>j.date===d&&['scheduled','done'].includes(j.status)).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
     const stops=js.map(j=>{const c=custOf(j);return /\d/.test(c.address||'')?fullAddr(c):''}).filter(Boolean);
     const route=stops.length?'https://www.google.com/maps/dir/'+stops.map(encodeURIComponent).join('/'):'';
     return `<div class="day ${d===today()?'is-today':''}"><div class="colhead"><b>${new Date(d+'T12:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}</b><span class="score">${money(js.reduce((s,j)=>s+(+j.amount||0),0))}</span></div>
-    ${js.map(j=>{const c=custOf(j);return `<div class="jcard ${j.status==='done'?'done':''}" data-job="${j.id}"><span class="score">${esc(j.time||'no time')}${j.crew?' / '+esc(j.crew):''}</span><b>${esc(c.name||c.address||'No name')}</b><div class="score">${mapLink(c,[c.address,c.town].filter(Boolean).join(', '))}</div><div>${money(j.amount)}</div></div>`}).join('')}
+    ${js.map(j=>{const c=custOf(j);return `<div class="jcard ${j.status==='done'?'done':''}" data-job="${j.id}"><span class="score">${esc(clock(j.time)||'no time')}${j.crew?' / '+esc(j.crew):''}</span><b>${esc(c.name||c.address||'No name')}</b><div class="score">${mapLink(c,[c.address,c.town].filter(Boolean).join(', '))}</div><div>${money(j.amount)}</div></div>`}).join('')}
     <div class="row" style="margin:6px 0 0">${route?`<a class="sm btn ghostlink" href="${route}" target="_blank" rel="noopener">Route</a>`:''}<button class="sm ghost" data-newon="${d}">+ Job</button></div></div>`}).join('')}</div>`;
 };
 
@@ -961,7 +969,7 @@ views.menu=()=>{
     home:due?`${due} follow-up${due>1?'s':''} due`:'Nothing due today',
     goals:`${goalsHit} of 20 goals hit`,
     pipeline:open.length?`${open.length} open, ${money(open.reduce((s,j)=>s+(+j.amount||0),0))}`:'No open requests or quotes',
-    schedule:`${week} job${week===1?'':'s'} this week`,
+    schedule:week?`${week} job${week===1?'':'s'} this week`:(n=>n?`Next job ${fmtDate(n.date)}`:'Nothing booked')(comingUp()[0]),
     customers:`${S.customers.length} customers`,
     sheet:`${S.customers.length} customers, ${S.jobs.length} jobs`,
     areas:`${left} street${left===1?'':'s'} left to knock`,
