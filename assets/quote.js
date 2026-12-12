@@ -7,6 +7,8 @@
   var submitBtn = document.getElementById('quote-submit');
   if (!dialog || !form) return;
 
+  var houseMap = window.KleerAddressMap ? KleerAddressMap.attach(form) : null;
+
   function open(tier) {
     form.hidden = false;
     done.hidden = true;
@@ -32,12 +34,14 @@
     e.preventDefault();
     var body = { type: 'quote' };
     new FormData(form).forEach(function (v, k) { body[k] = String(v).trim(); });
+    if (houseMap) houseMap.fill(body);
 
     var missing = !body.address ? 'Enter your street address.'
       : !body.city ? 'Enter your city.'
       : !/^\d{5}(-\d{4})?$/.test(body.zip) ? 'Enter a 5 digit ZIP code.'
       : !body.name ? 'Enter your name.'
-      : body.phone.replace(/\D/g, '').length < 10 ? 'Enter a 10 digit phone number.' : '';
+      : body.phone.replace(/\D/g, '').length < 10 ? 'Enter a 10 digit phone number.'
+      : houseMap ? houseMap.problem() : '';
     if (missing) { errorEl.textContent = missing; errorEl.hidden = false; return; }
     if (!API) { errorEl.textContent = 'Quotes are not connected yet. Please try again soon.'; errorEl.hidden = false; return; }
 

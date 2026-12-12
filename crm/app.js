@@ -189,7 +189,7 @@ views.customers=()=>{
   <div class="row">${chip('all','All')}${chip('due','Due to rebook')}${chip('quotes','Open quotes')}${chip('nophone','No phone')}${chip('top','$300+')}${chip('commercial','Commercial')}
   <select id="sort"><option value="last">Sort: last clean</option><option value="spent">Sort: spent</option><option value="town">Sort: town and street</option><option value="name">Sort: name</option></select></div>
   ${list.length?`<div class="tbl"><table><tr><th>Name</th><th>Address</th><th>Town</th><th>Phone</th><th class="n">Jobs</th><th class="n">Spent</th><th>Last clean</th><th>Rebook</th></tr>
-  ${list.map(c=>`<tr class="click" data-cust="${c.id}"><td>${c.name?esc(c.name):'<span class="pill warn">no name</span>'}</td><td>${esc(c.address)}</td><td>${esc(c.town)}</td><td>${c.phone?`<a href="tel:${esc(c.phone.replace(/[^\d]/g,''))}" style="color:var(--accent)">${esc(c.phone)}</a>`:'<span class="pill bad">missing</span>'}</td><td class="n">${c.count}</td><td class="n">${money(c.spent)}</td><td>${fmtDate(c.last)}</td><td>${c.upcoming?`<span class="pill good">booked ${fmtDate(c.upcoming.date)}</span>`:c.due?`<span class="pill ${c.due<=soon?'warn':''}">${fmtDate(c.due)}</span>`:''}</td></tr>`).join('')}</table></div>`:'<div class="empty">No customers match.</div>'}`;
+  ${list.map(c=>`<tr class="click" data-cust="${c.id}"><td>${c.name?esc(c.name):'<span class="pill warn">no name</span>'}</td><td>${mapLink(c,c.address||'')}</td><td>${esc(c.town)}</td><td>${c.phone?`<a href="tel:${esc(c.phone.replace(/[^\d]/g,''))}" style="color:var(--accent)">${esc(c.phone)}</a>`:'<span class="pill bad">missing</span>'}</td><td class="n">${c.count}</td><td class="n">${money(c.spent)}</td><td>${fmtDate(c.last)}</td><td>${c.upcoming?`<span class="pill good">booked ${fmtDate(c.upcoming.date)}</span>`:c.due?`<span class="pill ${c.due<=soon?'warn':''}">${fmtDate(c.due)}</span>`:''}</td></tr>`).join('')}</table></div>`:'<div class="empty">No customers match.</div>'}`;
 };
 
 views.areas=()=>{
@@ -364,6 +364,11 @@ const SHEET_COLS={
   customers:[['name','Name',150],['address','Address',190],['town','Town',110],['phone','Phone',130],['email','Email',190],['type','Type',100,['residential','commercial']],['source','Found us via',120],['notes','Notes',220]],
   jobs:[['date','Date',130,'date'],['time','Time',95,'time'],['cid','Customer',230,'cust'],['status','Status',105,['request','quote','scheduled','done','lost']],['crew','Crew',110],['amount','Amount',85,'num'],['pkg','Package',110,['','Full','Standard','Basic','Gutters','Siding','Commercial']],['business','Business',85,'num'],['declan','Declan',80,'num'],['ryan','Ryan',80,'num'],['other','Helpers',80,'num'],['notes','Notes',200]]
 };
+// Apple Maps link: the confirmed pin when the website has one for this same address, else the written address.
+const STATE_END=/\b(MI|OH|IL|IA|Michigan|Ohio|Illinois|Iowa)\b\.?(\s+\d{5}(-\d{4})?)?$/i;
+const fullAddr=c=>{const a=[c.address,c.town].map(x=>String(x||'').trim()).filter(Boolean).join(', ');return a&&!STATE_END.test(a)?a+', '+(c.pinState||'MI'):a};
+const mapsUrl=c=>{if(!c||!/\d/.test(c.address||''))return '';const q=encodeURIComponent(fullAddr(c));return c.pin&&c.pinFor===c.address?`https://maps.apple.com/?ll=${encodeURIComponent(c.pin)}&q=${q}`:`https://maps.apple.com/?q=${q}`};
+const mapLink=(c,text,cls)=>{const u=mapsUrl(c);return u?`<a class="${cls||'maplink'}" href="${esc(u)}" target="_blank" rel="noopener" title="Open in Apple Maps">${esc(text)}</a>`:esc(text)};
 const custLabel=c=>c?[c.name,[c.address,c.town].filter(Boolean).join(', ')].filter(Boolean).join(' | '):'';
 function cell(tbl,r,[k,,w,kind]){
   const v=r[k]??'';const a=`data-tbl="${tbl}" data-id="${r.id}" data-k="${k}" style="width:${w}px"`;
@@ -431,6 +436,7 @@ function custDialog(id){
   openDlg(`<h1 style="font-size:20px">${c._new?'New customer':esc(c.name||c.address)}</h1>
   ${field('name','Name',c.name)}${field('phone','Phone',c.phone,'tel')}${field('email','Email',c.email,'email')}
   <div class="grid2">${field('address','Address',c.address)}${field('town','Town',c.town)}</div>
+  ${mapsUrl(c)?`<div class="row" style="margin:0">${mapLink(c,'Open in Apple Maps','sm btn ghostlink')}${c.pin&&c.pinFor===c.address?'<span class="pill good">exact house confirmed</span>':''}</div>`:''}
   <div class="grid2"><label>Type<select name="type"><option ${c.type==='residential'?'selected':''}>residential</option><option ${c.type==='commercial'?'selected':''}>commercial</option></select></label>${field('source','How they found you',c.source)}</div>
   <label>Notes<textarea name="notes" rows="2">${esc(c.notes)}</textarea></label>
   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="reviewLeft" ${c.reviewLeft?'checked':''}> Left a Google review</label>
@@ -479,6 +485,7 @@ function jobDialog(cid,jid,preset){
   const c=custOf(j);
   let items=itemsOf(j);
   openDlg(`<h1 style="font-size:20px">${j._new?'New job':'Job'}${c.name||c.address?': '+esc(c.name||c.address):''}</h1>
+  ${mapsUrl(c)?`<div class="row" style="margin:0"><span class="score">${esc([c.address,c.town].filter(Boolean).join(', '))}</span>${mapLink(c,'Open in Apple Maps','sm btn ghostlink')}</div>`:''}
   ${j.cid?'':`<label>Customer (pick one, or type a new name or address)<input name="cust" list="dlgCust" required></label><datalist id="dlgCust">${S.customers.map(x=>`<option value="${esc(custLabel(x))}">`).join('')}</datalist>`}
   <div class="grid2">${field('date','Date',j.date,'date')}${field('time','Start time',j.time,'time')}</div>
   <div class="grid2"><label>Stage<select name="status">${STAGES.map(([k,l])=>`<option value="${k}" ${j.status===k?'selected':''}>${l}</option>`).join('')}</select></label>${field('crew','Crew',j.crew)}</div>
@@ -582,10 +589,10 @@ views.schedule=()=>{
   <div class="row"><button class="sm ghost" data-week="-1">Previous week</button><button class="sm ghost" data-week="0">This week</button><button class="sm ghost" data-week="1">Next week</button>${crews.length?`<span class="score">Crews: ${crews.map(esc).join(', ')}</span>`:''}</div>
   <div class="week">${dates.map(d=>{
     const js=S.jobs.filter(j=>j.date===d&&['scheduled','done'].includes(j.status)).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
-    const stops=js.map(j=>{const c=custOf(j);return [c.address,c.town,'MI'].filter(Boolean).join(', ')}).filter(a=>/\d/.test(a));
+    const stops=js.map(j=>{const c=custOf(j);return /\d/.test(c.address||'')?fullAddr(c):''}).filter(Boolean);
     const route=stops.length?'https://www.google.com/maps/dir/'+stops.map(encodeURIComponent).join('/'):'';
     return `<div class="day ${d===today()?'is-today':''}"><div class="colhead"><b>${new Date(d+'T12:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}</b><span class="score">${money(js.reduce((s,j)=>s+(+j.amount||0),0))}</span></div>
-    ${js.map(j=>{const c=custOf(j);return `<div class="jcard ${j.status==='done'?'done':''}" data-job="${j.id}"><span class="score">${esc(j.time||'no time')}${j.crew?' / '+esc(j.crew):''}</span><b>${esc(c.name||c.address||'No name')}</b><div class="score">${esc(c.address||'')}${c.town?', '+esc(c.town):''}</div><div>${money(j.amount)}</div></div>`}).join('')}
+    ${js.map(j=>{const c=custOf(j);return `<div class="jcard ${j.status==='done'?'done':''}" data-job="${j.id}"><span class="score">${esc(j.time||'no time')}${j.crew?' / '+esc(j.crew):''}</span><b>${esc(c.name||c.address||'No name')}</b><div class="score">${mapLink(c,[c.address,c.town].filter(Boolean).join(', '))}</div><div>${money(j.amount)}</div></div>`}).join('')}
     <div class="row" style="margin:6px 0 0">${route?`<a class="sm btn ghostlink" href="${route}" target="_blank" rel="noopener">Route</a>`:''}<button class="sm ghost" data-newon="${d}">+ Job</button></div></div>`}).join('')}</div>`;
 };
 
@@ -986,6 +993,7 @@ function render(){
 }
 window.addEventListener('hashchange',render);
 document.addEventListener('click',e=>{
+  if(e.target.closest('a.maplink'))return;
   const t=e.target.closest('#blWrite,#blSend,#blUnlock,[data-choose],[data-job],[data-taskdone],[data-remind],[data-week],#newReq,[data-newon],[data-sheet],[data-delrow],#addRow,#doPaste,[data-cust],[data-filter],[data-street],[data-acct],[data-copy],[data-asked],#addCust,#addStreet,#addPost,#exp,#expCsv,#signout');
   if(!t||t.closest('dialog'))return;
   if(t.dataset.job)return jobDialog(null,t.dataset.job);

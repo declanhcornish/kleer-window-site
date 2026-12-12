@@ -143,6 +143,8 @@
     form.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  var houseMap = window.KleerAddressMap ? KleerAddressMap.attach(form) : null;
+
   form.querySelector('input[name="email"]').addEventListener('input', function () { this.classList.remove('invalid'); });
 
   // Signed-in customers (see account.js) get their saved details filled in.
@@ -173,6 +175,7 @@
     fd.forEach(function (v, k) { body[k] = String(v).trim(); });
     body.start = picked && picked.start;
     body.ref = currentRef();
+    if (houseMap) houseMap.fill(body);
 
     var missing = !body.service ? 'Pick a package.'
       : !body.name ? 'Enter your name.'
@@ -182,7 +185,8 @@
       : !/^\d{5}(-\d{4})?$/.test(body.zip) ? 'Enter a 5 digit ZIP code.'
       : !body.email ? 'Error: email is required to book. Enter your email so we can send your confirmation.'
       : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email) ? 'Error: that email address doesn\'t look right. Check it and try again.'
-      : !body.start ? 'Pick a time above.' : '';
+      : !body.start ? 'Pick a time above.'
+      : houseMap ? houseMap.problem() : '';
     var emailInput = form.querySelector('input[name="email"]');
     emailInput.classList.toggle('invalid', /^Error: (email|that email)/.test(missing));
     if (missing) {
